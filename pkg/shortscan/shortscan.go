@@ -134,7 +134,7 @@ func (ac *attackConfig) flushDeferredFindings() {
 }
 
 // Version, rainbow table magic, default character set
-const version = "1.81.7"
+const version = "1.81.8"
 const rainbowMagic = "#SHORTSCAN#"
 const alphanum = "JFKGOTMYVHSPCANDXLRWEBQUIZ8549176320"
 
@@ -467,7 +467,10 @@ func discoverProfileChars(hc *http.Client, st *httpStats, baseURL string, profil
 			if fileHit[tilde][c] {
 				fb.WriteString(c)
 			}
-			if extHit[tilde][c] {
+			// The dot-qualified sensor can be the only one to expose an
+			// extension character. Enumeration itself uses the dot-qualified
+			// spelling, so retain either positive in this profile's alphabet.
+			if extHit[tilde][c] || dotExtHit[tilde][c] {
 				eb.WriteString(c)
 			}
 			if dotExtHit[tilde][c] {
@@ -479,12 +482,7 @@ func discoverProfileChars(hc *http.Client, st *httpStats, baseURL string, profil
 		profile.dotExtChars[tilde] = db.String()
 	}
 	fileFrac = catchAllCharFraction(profile.fileChars, profile.tildes, args.Characters)
-	starExtFrac := catchAllCharFraction(profile.extChars, profile.tildes, args.Characters)
-	dotExtFrac := catchAllCharFraction(profile.dotExtChars, profile.tildes, args.Characters)
-	extFrac = starExtFrac
-	if dotExtFrac > extFrac {
-		extFrac = dotExtFrac
-	}
+	extFrac = catchAllCharFraction(profile.extChars, profile.tildes, args.Characters)
 	return fileFrac, extFrac
 }
 
@@ -1184,15 +1182,19 @@ func Scan(urls []string, hc *http.Client, st *httpStats, wc *wordlistConfig, mk 
 			}
 			break
 		}
-		var url string
-		url, urls = urls[0], urls[1:]
-		url = strings.TrimSuffix(url, "/") + "/"
+		var rawURL string
+		rawURL, urls = urls[0], urls[1:]
+		url, err := normalizeScanBaseURL(rawURL)
+		if err != nil {
+			log.WithFields(log.Fields{"url": rawURL, "error": err}).Error("Unable to parse scan URL")
+			continue
+		}
 		// Markers are directory-local calibration state. Reusing a header or
 		// status class from the previous queue entry can fabricate a profile for
 		// a later URL whose only signal is an unrelated fallback.
 		mk = initialMarkers
 
-		// Skip if URL has already been visited. IIS/NTFS paths are
+		// Skip if the normalized URL has already been visited. IIS/NTFS paths are
 		// case-insensitive, so dedup case-insensitively too — otherwise a
 		// directory two different recovery paths report in different casing
 		// (e.g. WebDAV's on-disk "aspnet_client" vs the 8.3 wordlist's
@@ -1209,10 +1211,6 @@ func Scan(urls []string, hc *http.Client, st *httpStats, wc *wordlistConfig, mk 
 		progress.setQueue(processed, processed+len(urls))
 		progress.setPhase("checking")
 
-		// Default to HTTPS if no protocol is provided
-		if !strings.Contains(url, "://") {
-			url = "https://" + url
-		}
 		// --custom-sfn combined with a scan (--auto/--full/-r): probe each supplied
 		// custom short-name alias for a content read at every scanned directory.
 		if len(args.CustomSFN) > 0 {
@@ -1222,11 +1220,8 @@ func Scan(urls []string, hc *http.Client, st *httpStats, wc *wordlistConfig, mk 
 			}
 		}
 
-		// Pre-flight: validate URL and check accessibility
-		if _, err := nurl.Parse(url); err != nil {
-			log.WithFields(log.Fields{"url": url, "error": err}).Error("Unable to parse URL")
-			continue
-		}
+		// Pre-flight: check accessibility. URL syntax and directory semantics were
+		// validated before deduplication by normalizeScanBaseURL.
 		res, err := fetch(hc, st, "GET", url+".aspx")
 		if err != nil {
 			log.WithFields(log.Fields{"error": err}).Error("Unable to access server")

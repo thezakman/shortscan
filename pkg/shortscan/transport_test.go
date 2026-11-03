@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -82,6 +83,33 @@ func TestRetryBackoffIsBounded(t *testing.T) {
 		if got := retryBackoff(tc.attempt, tc.base); got != tc.want {
 			t.Fatalf("backoff=%s want %s", got, tc.want)
 		}
+	}
+}
+
+func TestRequestDelayForRateBounds(t *testing.T) {
+	if got, err := requestDelayForRate(2); err != nil || got != 500*time.Millisecond {
+		t.Fatalf("requestDelayForRate(2) = %v, %v", got, err)
+	}
+	if got, err := requestDelayForRate(0); err != nil || got != 0 {
+		t.Fatalf("requestDelayForRate(0) = %v, %v", got, err)
+	}
+	if got, err := requestDelayForRate(2e9); err != nil || got != time.Nanosecond {
+		t.Fatalf("high rate delay = %v, %v; want 1ns clamp", got, err)
+	}
+	for _, rate := range []float32{-1, float32(math.NaN()), float32(math.Inf(1)), 1e-20} {
+		if got, err := requestDelayForRate(rate); err == nil {
+			t.Fatalf("requestDelayForRate(%v) = %v, want error", rate, got)
+		}
+	}
+}
+
+func TestSecondsDurationRepresentable(t *testing.T) {
+	maxSeconds := int(uint64(math.MaxInt64) / uint64(time.Second))
+	if !secondsDurationRepresentable(maxSeconds) {
+		t.Fatalf("maximum representable seconds rejected: %d", maxSeconds)
+	}
+	if secondsDurationRepresentable(-1) || secondsDurationRepresentable(maxSeconds+1) {
+		t.Fatal("out-of-range seconds accepted")
 	}
 }
 

@@ -217,3 +217,52 @@ func TestBodyDistanceNeverBecomesEnumerableFromMarkers(t *testing.T) {
 		t.Fatalf("body-distance inherited an enumerable status profile: %#v", ac.oracleProfiles)
 	}
 }
+
+func TestDotQualifiedExtensionCharsetFeedsEnumeration(t *testing.T) {
+	previousArgs := args
+	defer func() { args = previousArgs }()
+	args = arguments{Characters: "A", Concurrency: 1, Retries: 0}
+	profile := oracleProfile{
+		method: "OPTIONS", tildes: []string{"~1"},
+		markersByTilde: map[string]markers{"~1": {statusPos: http.StatusNotFound, statusNeg: http.StatusOK}},
+	}
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "/*A*~1*") || strings.HasSuffix(req.URL.Path, "/*~1.A*") {
+			return responseFor(req, http.StatusNotFound, "positive"), nil
+		}
+		return responseFor(req, http.StatusOK, "negative"), nil
+	})}
+	discoverProfileChars(client, &httpStats{}, "http://example.test/", &profile)
+	if got := profile.dotExtChars["~1"]; got != "A" {
+		t.Fatalf("dot-qualified extension sensor = %q, want A", got)
+	}
+	if got := profile.extChars["~1"]; got != "A" {
+		t.Fatalf("enumeration extension charset = %q, want dot-qualified A", got)
+	}
+}
+
+func TestDotQualifiedOnlySensorRecoversExtension(t *testing.T) {
+	previousArgs := args
+	defer func() { args = previousArgs }()
+	args = arguments{Characters: "A", Concurrency: 1, Retries: 0}
+	profile := oracleProfile{
+		method: "OPTIONS", detectionOracle: "status", tildes: []string{"~1"},
+		markersByTilde: map[string]markers{"~1": {statusPos: http.StatusNotFound, statusNeg: http.StatusOK}},
+	}
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		p := req.URL.Path
+		if strings.HasSuffix(p, "/*A*~1*") || strings.HasSuffix(p, "/*~1.A*") ||
+			strings.HasSuffix(p, "/A*~1*") || strings.HasSuffix(p, "/A~1*") ||
+			strings.HasSuffix(p, "/A~1.A*") || strings.HasSuffix(p, "/A~1*.A") ||
+			strings.HasSuffix(p, "/A~1.A") {
+			return responseFor(req, http.StatusNotFound, "positive"), nil
+		}
+		return responseFor(req, http.StatusOK, "negative"), nil
+	})
+	client := &http.Client{Transport: rt}
+	discoverProfileChars(client, &httpStats{}, "http://example.test/", &profile)
+	entries := runProfileEnumeration(t, []oracleProfile{profile}, rt)
+	if len(entries) != 1 || entries[0].sortKey != "A~1.A" {
+		t.Fatalf("dot-qualified extension was lost: %#v", entries)
+	}
+}

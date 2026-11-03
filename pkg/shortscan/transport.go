@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"io"
+	"math"
 	"math/rand"
 	"net/http"
 	"net/http/httputil"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+	"golang.org/x/net/http/httpguts"
 )
 
 type httpStats struct {
@@ -40,6 +42,27 @@ var (
 	lastRequestTime time.Time
 	rateMutex       sync.Mutex
 )
+
+func requestDelayForRate(rate float32) (time.Duration, error) {
+	if math.IsNaN(float64(rate)) || math.IsInf(float64(rate), 0) || rate < 0 {
+		return 0, fmt.Errorf("rate must be a finite non-negative number")
+	}
+	if rate == 0 {
+		return 0, nil
+	}
+	nanos := float64(time.Second) / float64(rate)
+	if nanos > float64(math.MaxInt64) {
+		return 0, fmt.Errorf("rate is too low to represent as a time interval")
+	}
+	if nanos < 1 {
+		return time.Nanosecond, nil
+	}
+	return time.Duration(nanos), nil
+}
+
+func secondsDurationRepresentable(seconds int) bool {
+	return seconds >= 0 && uint64(seconds) <= uint64(math.MaxInt64)/uint64(time.Second)
+}
 
 // delayRequest blocks the caller until enough time has passed since the last request
 func delayRequest() {
@@ -79,6 +102,54 @@ func pickUserAgent() string {
 	return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/1337.00 (KHTML, like Gecko) Chrome/1337.0.0.0 Safari/1337.00"
 }
 
+func parseConfiguredHeader(raw string) (name, value string, host bool, err error) {
+	parts := strings.SplitN(raw, ":", 2)
+	if len(parts) != 2 {
+		return "", "", false, fmt.Errorf("invalid header %q: expected name:value", raw)
+	}
+	name, value = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+	if !httpguts.ValidHeaderFieldName(name) {
+		return "", "", false, fmt.Errorf("invalid header name %q", name)
+	}
+	if !httpguts.ValidHeaderFieldValue(value) {
+		return "", "", false, fmt.Errorf("invalid value for header %q", name)
+	}
+	host = strings.EqualFold(name, "host")
+	if host && value == "" {
+		return "", "", false, fmt.Errorf("Host header must not be empty")
+	}
+	return name, value, host, nil
+}
+
+func parseConfiguredCookie(raw string) (*http.Cookie, error) {
+	parts := strings.SplitN(raw, "=", 2)
+	if len(parts) != 2 {
+		return nil, fmt.Errorf("invalid cookie %q: expected name=value", raw)
+	}
+	cookie := &http.Cookie{Name: strings.TrimSpace(parts[0]), Value: parts[1]}
+	if err := cookie.Valid(); err != nil {
+		return nil, fmt.Errorf("invalid cookie %q: %w", raw, err)
+	}
+	return cookie, nil
+}
+
+// validateRequestConfig fails before output files are opened. Previously a bad
+// header surfaced only on the first request, while a malformed cookie was
+// silently omitted, making authenticated scans look like valid negative results.
+func validateRequestConfig(headers, cookies []string) error {
+	for _, raw := range headers {
+		if _, _, _, err := parseConfiguredHeader(raw); err != nil {
+			return err
+		}
+	}
+	for _, raw := range cookies {
+		if _, err := parseConfiguredCookie(raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // newHTTPRequest builds a request with the same headers and cookies used by
 // every scan phase. body is nil for the ordinary GET/HEAD/OPTIONS probes and a
 // reader only for the WebDAV PROPFIND request document.
@@ -89,22 +160,22 @@ func newHTTPRequest(method, url string, body io.Reader) (*http.Request, error) {
 	}
 	req.Header.Set("User-Agent", pickUserAgent())
 	for _, h := range args.Headers {
-		hs := strings.SplitN(h, ":", 2)
-		if len(hs) != 2 {
-			return nil, fmt.Errorf("invalid header %q", h)
+		name, value, host, err := parseConfiguredHeader(h)
+		if err != nil {
+			return nil, err
 		}
-		name, value := strings.TrimSpace(hs[0]), strings.TrimSpace(hs[1])
-		if strings.EqualFold(name, "host") {
+		if host {
 			req.Host = value
 		} else {
 			req.Header.Add(name, value)
 		}
 	}
 	for _, c := range args.Cookies {
-		kv := strings.SplitN(c, "=", 2)
-		if len(kv) == 2 {
-			req.AddCookie(&http.Cookie{Name: strings.TrimSpace(kv[0]), Value: kv[1]})
+		cookie, err := parseConfiguredCookie(c)
+		if err != nil {
+			return nil, err
 		}
+		req.AddCookie(cookie)
 	}
 	return req, nil
 }

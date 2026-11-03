@@ -521,7 +521,7 @@ func TestTildeContinuationCatchAllGuard(t *testing.T) {
 // ASP.NET custom-error redirect answered 404 to any dotted path (oracle locked on
 // the DEBUG verb): the star-only guard passed and enumeration exploded into tens
 // of thousands of STEM~1.XXX false positives. The guard must trip on the MAX of
-// the two shapes, not the star shape alone.
+// the effective union of the two shapes, not the star shape alone.
 func TestExtensionCatchAllDualShape(t *testing.T) {
 	charset := "ABCDEFGHIJ" // 10 chars for easy fractions
 	tildes := []string{"~1"}
@@ -539,13 +539,11 @@ func TestExtensionCatchAllDualShape(t *testing.T) {
 	if dotFrac <= catchAllThreshold {
 		t.Fatalf("dot fraction %v should exceed %v", dotFrac, catchAllThreshold)
 	}
-	// The decision the guard makes: max(star, dot) > threshold -> suppress.
-	extFrac := starFrac
-	if dotFrac > extFrac {
-		extFrac = dotFrac
-	}
+	// Enumeration now consumes the union; the catch-all guard must measure
+	// that same effective charset, which includes every dotted-shape hit.
+	extFrac := catchAllCharFraction(map[string]string{"~1": starChars["~1"] + dotChars["~1"]}, tildes, charset)
 	if extFrac <= catchAllThreshold {
-		t.Errorf("max(star=%v, dot=%v)=%v must exceed %v to suppress the extension explosion", starFrac, dotFrac, extFrac, catchAllThreshold)
+		t.Errorf("union(star=%v, dot=%v)=%v must exceed %v to suppress the extension explosion", starFrac, dotFrac, extFrac, catchAllThreshold)
 	}
 }
 

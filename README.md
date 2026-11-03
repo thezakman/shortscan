@@ -1,6 +1,6 @@
 # 🌀 Shortscan
 
-**Shortscan v1.81.7** is an IIS short filename enumeration and recovery tool,
+**Shortscan v1.81.8** is an IIS short filename enumeration and recovery tool,
 rewritten and expanded by **TheZakMan** from the original project by **bitquark**.
 
 The rewrite reorganizes the original large script into a modular Go codebase.
@@ -29,6 +29,19 @@ The improvements cover both how the scanner works and how its results are presen
   repeatable scans and integration with other tools.
 
 The release notes below describe the individual techniques and their limitations.
+
+## What's new in 1.81.8
+
+- Preserve extension characters found only by the dot-qualified oracle sensor,
+  allowing those profiles to complete extension enumeration without weakening
+  the catch-all guard.
+- Normalize and validate scan directory URLs before deduplication. Ambiguous
+  targets containing a query or fragment are rejected instead of constructing
+  probes against a different resource.
+- Validate configured headers and cookies before opening output files; malformed
+  cookies are no longer silently omitted from authenticated scans.
+- Reject negative retry delays and unrepresentable rate, timeout and scan-budget
+  values instead of allowing duration overflow or an accidental no-op limiter.
 
 ## What's new in 1.81.7
 

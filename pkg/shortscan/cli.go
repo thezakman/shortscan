@@ -481,17 +481,29 @@ func Run() {
 	if args.Timeout < 1 {
 		p.Fail("timeout must be at least 1 second")
 	}
+	if !secondsDurationRepresentable(args.Timeout) {
+		p.Fail("timeout is too large")
+	}
 	if args.Parallel < 1 {
 		p.Fail("parallel must be at least 1")
 	}
 	if args.MaxTime < 0 {
 		p.Fail("maxtime cannot be negative")
 	}
+	if !secondsDurationRepresentable(args.MaxTime) {
+		p.Fail("maxtime is too large")
+	}
 	if args.Retries < 0 {
 		p.Fail("retries cannot be negative")
 	}
-	if args.Rate < 0 {
-		p.Fail("rate cannot be negative")
+	if args.RetryDelay < 0 {
+		p.Fail("retry-delay cannot be negative")
+	}
+	if _, err := requestDelayForRate(args.Rate); err != nil {
+		p.Fail(err.Error())
+	}
+	if err := validateRequestConfig(args.Headers, args.Cookies); err != nil {
+		p.Fail(err.Error())
 	}
 	if sameFilePath(args.OutputFile, args.CandidateOutput) {
 		p.Fail("output-file and candidate-output must be different files")
@@ -608,7 +620,7 @@ func Run() {
 
 	// Initialize global rate limiter
 	if args.Rate > 0 {
-		requestDelay = time.Duration(float64(time.Second) / float64(args.Rate))
+		requestDelay, _ = requestDelayForRate(args.Rate) // validated before outputs were opened
 		log.WithFields(log.Fields{"delay": requestDelay, "rate": args.Rate}).Info("Rate limit enabled")
 	}
 
