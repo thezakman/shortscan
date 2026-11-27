@@ -26,6 +26,8 @@ type arguments struct {
 	Urls              []string `arg:"positional" help:"url to scan (use @file.txt to load URLs from a file inline)" placeholder:"URL"`
 	List              string   `arg:"--list,-l" help:"file containing list of URLs to scan" placeholder:"FILE"`
 	Wordlists         []string `arg:"--wordlist,-w,separate" help:"combined wordlist + rainbow table generated with shortutil (repeatable)" placeholder:"FILE"`
+	DirWordlists      []string `arg:"--dir-wordlist,-d,separate" help:"directory discovery wordlist (repeatable); --auto reuses explicit -w files when omitted" placeholder:"FILE"`
+	directoryWords    []string `arg:"-"`
 	Headers           []string `arg:"--header,-H,separate" help:"header to send with each request (use multiple times for multiple headers)"`
 	Concurrency       int      `arg:"-c" help:"number of requests to make at once" default:"20"`
 	Timeout           int      `arg:"-t" help:"per-request timeout in seconds" placeholder:"SECONDS" default:"10"`
@@ -705,6 +707,11 @@ func Run() {
 	if len(args.Urls) == 0 {
 		p.Fail("no target URLs supplied; provide a URL, --list FILE, @FILE, or URLs on stdin")
 	}
+	directoryWords, err := loadDirectoryWords(args)
+	if err != nil {
+		p.Fail(err.Error())
+	}
+	args.directoryWords = directoryWords
 	mk := markers{}
 	wc, err := configureWordlists(args.Wordlists)
 	if err != nil {

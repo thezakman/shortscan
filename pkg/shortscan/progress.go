@@ -19,14 +19,16 @@ import (
 // runs stay byte-for-byte identical. No new dependency: the TTY gate reuses
 // fatih/color's own detection (color.NoColor).
 type progressBar struct {
-	mu    sync.Mutex
-	phase string
-	dir   string
-	done  int // BFS queue positions processed
-	total int // queue positions known so far (grows as dirs are discovered)
-	found int // confirmed short names
-	st    *httpStats
-	on    bool
+	mu            sync.Mutex
+	phase         string
+	dir           string
+	done          int // BFS queue positions processed
+	total         int // queue positions known so far (grows as dirs are discovered)
+	found         int // confirmed short names
+	wordlistDone  int // completed directory candidates, including failed requests
+	wordlistTotal int // filtered and deduplicated directory candidates
+	st            *httpStats
+	on            bool
 	// Multi-host parallel mode (--parallel > 1 over several URLs): per-directory
 	// phase/dir/queue churn from the concurrent Scans would flicker chaotically
 	// between hosts every tick, so it is suppressed and the bar shows aggregate
@@ -59,7 +61,7 @@ func (p *progressBar) start(st *httpStats) func() {
 	p.stopCh = make(chan struct{})
 	fmt.Fprint(os.Stderr, "\033[?25l") // hide the cursor so its block does not sit on the gap line
 	p.mu.Unlock()
-	go p.loop()
+	go p.loop(time.Now())
 	return p.stop
 }
 
@@ -107,6 +109,23 @@ func (p *progressBar) setQueue(done, total int) {
 	}
 	p.mu.Unlock()
 }
+func (p *progressBar) startWordlist(dir string, total int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.parallel {
+		p.phase, p.dir = "dir-wordlist", dir
+		p.wordlistDone, p.wordlistTotal = 0, total
+	}
+}
+
+func (p *progressBar) incWordlistDone() {
+	p.mu.Lock()
+	if !p.parallel {
+		p.wordlistDone++
+	}
+	p.mu.Unlock()
+}
+
 func (p *progressBar) incFound() { p.mu.Lock(); p.found++; p.mu.Unlock() }
 
 // write runs a stdout emit (a printHuman line) serialised against the footer:
@@ -123,13 +142,12 @@ func (p *progressBar) write(emit func()) {
 	emit()
 }
 
-func (p *progressBar) loop() {
+func (p *progressBar) loop(started time.Time) {
 	spin := []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 	ticker := time.NewTicker(120 * time.Millisecond)
 	defer ticker.Stop()
 	i := 0
-	lastReq := 0
-	last := time.Now()
+	samples := []rateSample{{at: started}}
 	for {
 		select {
 		case <-p.stopCh:
@@ -139,6 +157,9 @@ func (p *progressBar) loop() {
 			on, st := p.on, p.st
 			phase, dir := p.phase, p.dir
 			done, total, found := p.done, p.total, p.found
+			if phase == "dir-wordlist" {
+				done, total = p.wordlistDone, p.wordlistTotal
+			}
 			parallel, hostsDone, hostsTotal := p.parallel, p.hostsDone, p.hostsTotal
 			p.mu.Unlock()
 			if !on {
@@ -147,15 +168,12 @@ func (p *progressBar) loop() {
 			reqs := 0
 			if st != nil {
 				st.Lock()
-				reqs = st.requests
+				reqs = st.attemptsStarted
 				st.Unlock()
 			}
-			now := time.Now()
-			rate := 0.0
-			if d := now.Sub(last).Seconds(); d > 0 {
-				rate = float64(reqs-lastReq) / d
-			}
-			lastReq, last = reqs, now
+			var rate float64
+			var haveRate bool
+			samples, rate, haveRate = recentRequestRate(samples, rateSample{time.Now(), reqs})
 
 			var b strings.Builder
 			fmt.Fprintf(&b, "%c %s", spin[i%len(spin)], phase)
@@ -166,41 +184,77 @@ func (p *progressBar) loop() {
 				if total > 0 {
 					fmt.Fprintf(&b, " [%d/%d]", done, total)
 				}
-				if dir != "" {
-					fmt.Fprintf(&b, " %s", dir)
-				}
 			}
-			// Live metrics grouped at the end: · (N found - N reqs X/s)
+			prefix := b.String()
+			b.Reset()
 			b.WriteString(" · (")
 			if found > 0 {
 				fmt.Fprintf(&b, "%d found - ", found)
 			}
-			fmt.Fprintf(&b, "%d reqs %.0f/s)", reqs, rate)
+			if phase != "dir-wordlist" {
+				fmt.Fprintf(&b, "%d reqs ", reqs)
+			}
+			if haveRate {
+				fmt.Fprintf(&b, "%.1f req/s)", rate)
+			} else {
+				b.WriteString("… req/s)")
+			}
+			if parallel {
+				dir = ""
+			}
+			line := footerLine(prefix, dir, b.String(), terminalColumns())
 			i++
 			p.mu.Lock()
 			if p.on {
 				// 2-line footer: erase from the parked top, leave a blank gap line,
 				// write the status on the next line, then park back on the (blank)
 				// gap line so a stdout write pushes the whole footer down together.
-				fmt.Fprintf(os.Stderr, "\033[J\n%s\033[1A\r", clampLine(b.String()))
+				fmt.Fprintf(os.Stderr, "\033[J\n%s\033[1A\r", line)
 			}
 			p.mu.Unlock()
 		}
 	}
 }
 
-// clampLine keeps the status line within the terminal width (best-effort via
-// $COLUMNS). Rune-sliced so the multibyte spinner is never cut mid-rune.
-func clampLine(s string) string {
+type rateSample struct {
+	at       time.Time
+	requests int
+}
+
+// Retain the nearest sample at or before the one-second cutoff.
+func recentRequestRate(history []rateSample, current rateSample) ([]rateSample, float64, bool) {
+	first := 0
+	for first+1 < len(history) && current.at.Sub(history[first+1].at) >= time.Second {
+		first++
+	}
+	if first > 0 {
+		history = history[:copy(history, history[first:])]
+	}
+	history = append(history, current)
+	elapsed := current.at.Sub(history[0].at)
+	if elapsed < time.Second {
+		return history, 0, false
+	}
+	return history, float64(current.requests-history[0].requests) / elapsed.Seconds(), true
+}
+
+func terminalColumns() int {
 	w := 120
 	if c := os.Getenv("COLUMNS"); c != "" {
 		fmt.Sscanf(c, "%d", &w)
 	}
-	if w < 10 {
-		w = 10
+	return max(10, w)
+}
+
+func footerLine(prefix, dir, metrics string, width int) string {
+	room := width - 1 - len([]rune(prefix)) - len([]rune(metrics)) - 1
+	if dir != "" && room > 0 {
+		path := []rune(dir)
+		if len(path) > room {
+			dir = string(path[:room-1]) + "…"
+		}
+		prefix += " " + dir
 	}
-	if r := []rune(s); len(r) > w-1 {
-		return string(r[:w-1])
-	}
-	return s
+	line := []rune(prefix + metrics)
+	return string(line[:min(len(line), width-1)])
 }

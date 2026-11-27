@@ -1,0 +1,145 @@
+package shortscan
+
+import (
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+
+	log "github.com/sirupsen/logrus"
+)
+
+const directoryWordSegment = `([\p{L}\p{N}_-]+|\.[\p{L}\p{N}_-][\p{L}\p{N}_.-]*)`
+
+var directoryWordPath = regexp.MustCompile(`^` + directoryWordSegment + `(/` + directoryWordSegment + `)*$`)
+
+// Explicit directory lists take precedence over --auto's explicit -w fallback.
+func loadDirectoryWords(a arguments) ([]string, error) {
+	if a.IsVuln {
+		return nil, nil
+	}
+	paths := a.DirWordlists
+	if len(paths) == 0 && a.Auto {
+		paths = a.Wordlists
+	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	wc, err := configureWordlists(paths)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool)
+	var words []string
+	for _, source := range wc.sources {
+		_, err := readWordlistSource(source, func(record wordlistRecord) {
+			raw := strings.Trim(strings.TrimSpace(record.filename+record.extension), "/")
+			if !directoryWordPath.MatchString(raw) {
+				return
+			}
+			segments := strings.Split(raw, "/")
+			for i, segment := range segments {
+				segments[i] = url.PathEscape(segment)
+			}
+			path := strings.Join(segments, "/") + "/"
+			key := strings.ToLower(path)
+			if !seen[key] {
+				seen[key] = true
+				words = append(words, path)
+			}
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return words, nil
+}
+
+// Only differential responses against repeated missing-directory controls enter
+// the scan queue. Every queued path still undergoes normal 8.3 calibration.
+func discoverWordlistDirectories(hc *http.Client, st *httpStats, base string, words []string, timedOut func() bool) []string {
+	progress.startWordlist(base, len(words))
+	missing := make(map[int]bool)
+	for i := 0; i < 3; i++ {
+		if timedOut() {
+			log.WithField("base", base).WithField("untested", len(words)).Warn("Directory wordlist skipped: time budget exhausted before controls completed")
+			return nil
+		}
+		res, err := fetchStatus(hc, st, "GET", base+randAlnum(24)+"/")
+		if err != nil {
+			log.WithField("base", base).WithError(err).Warn("Directory wordlist skipped: control request failed")
+			return nil
+		}
+		if res.StatusCode == 429 || res.StatusCode >= 500 {
+			log.WithField("base", base).WithField("status", res.StatusCode).Warn("Directory wordlist skipped: control returned an unavailable status")
+			return nil
+		}
+		missing[res.StatusCode] = true
+	}
+	concurrency := args.Concurrency
+	if concurrency < 1 {
+		concurrency = 1
+	}
+	jobs := make(chan int)
+	type outcome uint8
+	const (
+		untested outcome = iota
+		inconclusive
+		skipped
+		matched
+	)
+	outcomes := make([]outcome, len(words))
+	var wg sync.WaitGroup
+	for i := 0; i < concurrency; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for index := range jobs {
+				if timedOut() {
+					continue
+				}
+				res, err := fetchStatus(hc, st, "GET", base+words[index])
+				progress.incWordlistDone()
+				if err != nil || res.StatusCode == 429 || res.StatusCode >= 500 {
+					outcomes[index] = inconclusive
+					continue
+				}
+				outcomes[index] = skipped
+				if missing[res.StatusCode] {
+					continue
+				}
+				// Redirects require a separate location-aware oracle. Restrict discovery
+				// here to successful or access-controlled paths with a distinct baseline.
+				switch res.StatusCode {
+				case 200, 204, 401, 403:
+					outcomes[index] = matched
+				}
+			}
+		}()
+	}
+	for index := range words {
+		if timedOut() {
+			break
+		}
+		jobs <- index
+	}
+	close(jobs)
+	wg.Wait()
+	var found []string
+	var failed, pending int
+	for index, result := range outcomes {
+		switch result {
+		case inconclusive:
+			failed++
+		case untested:
+			pending++
+		case matched:
+			found = append(found, base+words[index])
+		}
+	}
+	if failed+pending > 0 {
+		log.WithFields(log.Fields{"base": base, "total": len(words), "inconclusive": failed, "untested": pending}).Warn("Directory wordlist partially assessed")
+	}
+	return found
+}

@@ -134,7 +134,7 @@ func (ac *attackConfig) flushDeferredFindings() {
 }
 
 // Version, rainbow table magic, default character set
-const version = "1.81.8"
+const version = "1.82.2"
 const rainbowMagic = "#SHORTSCAN#"
 const alphanum = "JFKGOTMYVHSPCANDXLRWEBQUIZ8549176320"
 
@@ -1168,6 +1168,13 @@ func Scan(urls []string, hc *http.Client, st *httpStats, wc *wordlistConfig, mk 
 	// (the two long poles); concurrent phases are already bounded by -t/-c per request.
 	scanTimedOut := func() bool {
 		return args.MaxTime > 0 && time.Since(scanStart) > time.Duration(args.MaxTime)*time.Second
+	}
+	// Discover from each supplied base once, before 8.3 validation.
+	for _, raw := range urls { // range uses the initial length as new entries are appended
+		base, err := normalizeScanBaseURL(raw)
+		if err == nil && len(args.directoryWords) > 0 && !args.IsVuln {
+			urls = append(urls, discoverWordlistDirectories(hc, st, base, args.directoryWords, scanTimedOut)...)
+		}
 	}
 	// Main loop while there are URLs in the queue
 	for len(urls) > 0 {

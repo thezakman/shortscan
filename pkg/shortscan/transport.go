@@ -19,10 +19,11 @@ import (
 
 type httpStats struct {
 	sync.Mutex
-	bytesTx  int
-	bytesRx  int
-	requests int
-	retries  int
+	bytesTx         int
+	bytesRx         int
+	requests        int
+	attemptsStarted int // live footer includes in-flight attempts and retries
+	retries         int
 }
 
 // addRequests folds externally-counted requests (e.g. the raw-socket / ALPN-h2
@@ -33,6 +34,7 @@ func (s *httpStats) addRequests(n int) {
 	}
 	s.Lock()
 	s.requests += n
+	s.attemptsStarted += n
 	s.Unlock()
 }
 
@@ -252,6 +254,9 @@ func sendWithRetry(hc *http.Client, st *httpStats, req *http.Request) (*http.Req
 		}
 		delayRequest()
 		attemptCount++
+		st.Lock()
+		st.attemptsStarted++
+		st.Unlock()
 		res, requestErr = hc.Do(req)
 		if requestErr == nil {
 			log.WithFields(log.Fields{"method": req.Method, "url": req.URL.String(), "status": res.StatusCode}).Trace("fetch()")

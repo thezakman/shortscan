@@ -1,6 +1,6 @@
 # 🌀 Shortscan
 
-**Shortscan v1.81.8** is an IIS short filename enumeration and recovery tool,
+**Shortscan v1.82.2** is an IIS short filename enumeration and recovery tool,
 rewritten and expanded by **TheZakMan** from the original project by **bitquark**.
 
 The rewrite reorganizes the original large script into a modular Go codebase.
@@ -29,6 +29,16 @@ The improvements cover both how the scanner works and how its results are presen
   repeatable scans and integration with other tools.
 
 The release notes below describe the individual techniques and their limitations.
+
+## What's new in 1.82.2
+
+Directory wordlist progress shows completed entries, the URL and the recent
+HTTP attempt rate in req/s. The rate uses a one-second sampling window.
+
+## What's new in 1.82.1
+
+The live footer shows HTTP attempts started and their rate over the last three
+seconds. The directory wordlist counter tracks completed entries.
 
 ## What's new in 1.81.8
 
@@ -439,6 +449,23 @@ shortscan https://example.test/ \
 ## Earlier fork enhancements
 
 - `--rate / -r <RPS>` — global request rate limiter (fractional values supported)
+- `-d / --dir-wordlist FILE` supplies a repeatable directory-discovery wordlist.
+  Before 8.3 enumeration, Shortscan probes slash-terminated paths relative to each
+  supplied URL once, then queues differential hits for normal vulnerability validation.
+  `-w names.txt -d dirs.txt` uses independent lists. With `--auto -w names.txt`,
+  the explicit `-w` files also feed directory discovery when `-d` is omitted.
+  An explicit `-d` takes precedence. `--auto` without an explicit list does not
+  use the embedded recovery dictionary for directory discovery.
+  Plain and rainbow lists are supported, with case-insensitive deduplication.
+  Directory candidates use letters, numbers, underscores and hyphens in each path
+  segment. Names starting with a dot, including `.git`, `.well-known` and `.env.local`,
+  are accepted at any path depth. Relative paths such as `common/scripts` are accepted.
+  Other dotted names, spaces and query syntax are skipped for discovery. Absolute URLs and parent
+  traversal are excluded. Discovery respects concurrency, rate, proxy and time
+  settings and runs before vulnerability checks, including on bases without 8.3.
+  Three random-directory controls suppress generic status responses. Distinct
+  `200`, `204`, `401` and `403` responses enter the validation queue. Redirects
+  and same-status soft responses are skipped. `-V` skips directory discovery.
 - `-w / --wordlist` is now **repeatable** (load several wordlists; duplicates are de-duped)
 - Positional URLs accept `@file.txt` to load lines inline
 - `-X / --relax` reports tentative matches (Jakarta/CFM/SVC stacks where every status looks like a hit)
