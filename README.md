@@ -1,6 +1,6 @@
 # 🌀 Shortscan
 
-**Shortscan v1.93.0** is an IIS short filename enumeration and recovery tool,
+**Shortscan v1.93.1** is an IIS short filename enumeration and recovery tool,
 rewritten and expanded by **TheZakMan** from the original project by **bitquark**.
 
 The rewrite reorganizes the original large script into a modular Go codebase.
@@ -29,6 +29,14 @@ The improvements cover both how the scanner works and how its results are presen
   repeatable scans and integration with other tools.
 
 The release notes below describe the individual techniques and their limitations.
+
+## What's new in 1.93.1
+
+- New `--verbose` flag, alias for `-v 1`. The `-v` short form is numeric
+  (`-v 0|1|2`) consistent with every other probe, but `-v` alone threw
+  `missing value for -v` — Unix habit is to use the long form as a bool.
+  `--verbose` now does that. `-v` with an explicit number still wins
+  (`--verbose -v 2` = `-v 2`).
 
 ## What's new in 1.93.0
 

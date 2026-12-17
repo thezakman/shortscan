@@ -113,7 +113,8 @@ type arguments struct {
 	OutputFile        string   `arg:"--output-file" help:"write results to FILE instead of stdout" placeholder:"FILE"`
 	Quiet             bool     `arg:"--quiet,-q" help:"suppress banner and decorative headers" default:"false"`
 	Output            string   `arg:"-o" help:"output format (human|json|ndjson|csv). csv carries only recovered/short-name result records — fingerprint, status, statistics, and other ad-hoc records are dropped from csv (available in json/ndjson)" placeholder:"format" default:"human"`
-	Verbosity         int      `arg:"-v" help:"how much noise to make (0 = quiet; 1 = debug; 2 = trace)" default:"0"`
+	Verbosity         int      `arg:"-v" help:"how much noise to make (0 = quiet; 1 = debug; 2 = trace); -v takes a number, use --verbose for -v=1" default:"0"`
+	Verbose           bool     `arg:"--verbose" help:"alias for -v 1 (per-candidate / debug traces); -v 2 remains for the full trace mode" default:"false"`
 	FullUrl           bool     `arg:"--full-url,-F" help:"display the full URL for confirmed files rather than just the filename" default:"false"`
 	Recurse           bool     `arg:"--recurse,-r" help:"descend into discovered subdirectories (forward recursion); disabled by default" default:"false"`
 	Stabilise         bool     `arg:"-s" help:"attempt to get coherent autocomplete results from an unstable server (generates more requests)" default:"false"`
@@ -288,6 +289,11 @@ func applyAutoCascade(a *arguments) {
 func Run() {
 	rand.Seed(time.Now().UTC().UnixNano())
 	p := arg.MustParse(&args)
+	// --verbose is an alias for -v 1 for operators who expect the standard Unix
+	// flag; -v with an explicit number still wins (so --verbose -v 2 behaves as -v 2).
+	if args.Verbose && args.Verbosity == 0 {
+		args.Verbosity = 1
+	}
 	args.Autocomplete = strings.ToLower(args.Autocomplete)
 	if args.Autocomplete != "auto" && args.Autocomplete != "method" && args.Autocomplete != "status" && args.Autocomplete != "distance" && args.Autocomplete != "allow-copy" && args.Autocomplete != "none" {
 		p.Fail("autocomplete must be one of: auto, status, method, distance, allow-copy, none")
