@@ -1,6 +1,6 @@
 # 🌀 Shortscan
 
-**Shortscan v1.93.2** is an IIS short filename enumeration and recovery tool,
+**Shortscan v1.94.0** is an IIS short filename enumeration and recovery tool,
 rewritten and expanded by **TheZakMan** from the original project by **bitquark**.
 
 The rewrite reorganizes the original large script into a modular Go codebase.
@@ -29,6 +29,21 @@ The improvements cover both how the scanner works and how its results are presen
   repeatable scans and integration with other tools.
 
 The release notes below describe the individual techniques and their limitations.
+
+## What's new in 1.94.0
+
+- NemesIIS: **`--cmd` with technique=auto now sweeps universal → csharp** the same
+  way the check does. v1.90–1.93 hard-resolved auto→universal at parse time, so
+  a `--nemesiis --cmd whoami <url>` against a target with a lowered
+  `UrlSegmentMaxLength` — where the universal payload (255–258 bytes) is
+  rejected 400 but csharp (119 bytes) lands — looked like it couldn't exploit a
+  target the check had just confirmed vulnerable. The exec now falls back to
+  csharp automatically, coercing `temp`/empty exec mode to `shell` (csharp has
+  no VB temp payload). Explicit `--nemesiis-technique universal|csharp` and
+  `--nemesiis-exec temp|shell|psi|stage` still pin a specific pair.
+- Output: the exec result line now says which technique actually landed when
+  the sweep had to fall back — e.g. `(sweep landed via csharp, exec=shell)`.
+  JSON records carry the landed technique in the `technique` field.
 
 ## What's new in 1.93.2
 

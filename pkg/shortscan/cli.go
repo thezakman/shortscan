@@ -467,13 +467,10 @@ func Run() {
 		if args.NemesTechnique == "" {
 			args.NemesTechnique = "auto"
 		}
-		// "auto" is a check-only sentinel (sweep universal then csharp). For exec
-		// (--cmd), resolve it to "universal" here so the exec path doesn't need to
-		// re-implement the multi-technique sweep (which would also run into the
-		// csharp+temp incompatibility — csharp has no 2-request temp payload).
-		if args.NemesTechnique == "auto" && args.NemesCmd != "" {
-			args.NemesTechnique = "universal"
-		}
+		// "auto" is the default for BOTH check and exec: nemesExec dispatches to
+		// an auto sweep (universal exec mode first, csharp fallback with execMode
+		// coerced to "shell") so a target where only csharp fits still gets a
+		// working exec from a bare --nemesiis --cmd.
 		if (args.NemesTechnique == "page" || args.NemesTechnique == "page-cookieless") && args.NemesPage == "" {
 			p.Fail("--nemesiis-technique " + args.NemesTechnique + " also requires --nemesiis-page (e.g. /v.aspx)")
 		}
