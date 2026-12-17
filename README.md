@@ -1,6 +1,6 @@
 # 🌀 Shortscan
 
-**Shortscan v1.92.0** is an IIS short filename enumeration and recovery tool,
+**Shortscan v1.93.0** is an IIS short filename enumeration and recovery tool,
 rewritten and expanded by **TheZakMan** from the original project by **bitquark**.
 
 The rewrite reorganizes the original large script into a modular Go codebase.
@@ -29,6 +29,41 @@ The improvements cover both how the scanner works and how its results are presen
   repeatable scans and integration with other tools.
 
 The release notes below describe the individual techniques and their limitations.
+
+## What's new in 1.93.0
+
+- NemesIIS: **critical fix** — every VB payload (`check`, `spawn`, `read`,
+  `shell`, `psi`, `stage`) was blowing http.sys's `UrlSegmentMaxLength`.
+  `nemesAssertSegment` counted runes (code points), but http.sys counts the
+  UTF-8-decoded URL segment in BYTES — and each curly quote (U+201C/U+201D)
+  and line separator (U+2028) injected costs 3 bytes per use, so what passed
+  our local check as 240 runes landed on the wire as ~380 bytes. Targets
+  without a raised `UrlSegmentMaxLength` answered 400 Bad Request to every
+  attempt, including the `--nemesiis-technique csharp` exploit command the
+  v1.91/1.92 check hits suggested. Fix: `len(segment)` (Go strings are UTF-8,
+  so `len` == byte count) matches what http.sys actually enforces.
+
+  Payloads rewritten to fit 260 bytes decoded:
+  - `check` loses the `r.Flush` form; the response-header channel moves into
+    a single `r.AddHeader(...)` call (218 bytes without the header, 258 with).
+  - `spawn` replaces `.NET Diagnostics.Process.Start(New ProcessStartInfo…)`
+    (~278 bytes, over) with `WScript.Shell.Run(cmd, 0, True)` (209 bytes).
+    `bWaitOnReturn=True` so the request still blocks until the command
+    finishes and `%TEMP%` has both files. `nemesBuildCmdline` prefixes
+    `cmd /c ` onto the user command (Run invokes a command line directly).
+  - `shell` inlines `h.Response.Write(CreateObject(...).Exec(...).StdOut.ReadAll())`
+    as a single expression (255 bytes).
+  - `read` uses 3-char randomised %TEMP% file names (252 bytes).
+  - `stage` drops the `"OK"` echo (212 bytes); a 200 OK status is the
+    dispatched signal.
+  - `psi` is 285 bytes and needs `--nemesiis-max-segment 290+`. The diagnose
+    path already nudges operators to the flag; the `psi` payload also drops
+    the `Chr(1)` separator between stdout and stderr, so the response body
+    now carries them concatenated with nothing between them. Use `temp` mode
+    when distinct streams matter.
+- New `TestNemesAllPayloadsFitDefaultBudget` guards against this class of
+  regression: a payload that grows past 260 bytes under the default-sized
+  randomised identifiers fails CI before shipping.
 
 ## What's new in 1.92.0
 
