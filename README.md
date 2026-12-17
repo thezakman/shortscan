@@ -1,6 +1,6 @@
 # 🌀 Shortscan
 
-**Shortscan v1.91.0** is an IIS short filename enumeration and recovery tool,
+**Shortscan v1.91.1** is an IIS short filename enumeration and recovery tool,
 rewritten and expanded by **TheZakMan** from the original project by **bitquark**.
 
 The rewrite reorganizes the original large script into a modular Go codebase.
@@ -29,6 +29,18 @@ The improvements cover both how the scanner works and how its results are presen
   repeatable scans and integration with other tools.
 
 The release notes below describe the individual techniques and their limitations.
+
+## What's new in 1.91.1
+
+- NemesIIS fix: the csharp shell/psi exec payload used
+  `System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo…)`
+  which weighed in at 296 chars with a realistic randomised header name —
+  36 over the 260-char http.sys segment budget, so every csharp exec request
+  bailed before hitting the wire. DefaultWsdlHelpGenerator.aspx already imports
+  `System.Diagnostics`, so the payload now uses `Process` / `ProcessStartInfo`
+  bare and fits at 258 chars. Also: `nemesDiagnose` now recognises the
+  "injection segment is ... > ..." error and suggests `--nemesiis-max-segment`
+  / a lighter mode instead of the generic "No hit" diagnosis.
 
 ## What's new in 1.91.0
 
