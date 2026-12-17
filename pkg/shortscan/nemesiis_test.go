@@ -548,7 +548,7 @@ func TestNemesLastLanding(t *testing.T) {
 
 func TestNemesCSharpSegmentCanonical(t *testing.T) {
 	// The csharp check segment: :CSRUN<nonce>%2522<LS>Response.Write(%2522<mark>%2522)%3B...<LS>%23warning%20CS_RUN_MARKER
-	seg := nemesBuildCSharpSegment("check", "mark123", "noncedead", "")
+	seg := nemesBuildCSharpSegment("check", "mark123", "noncedead", "", "")
 	want := ":CSRUNnoncedead%2522%E2%80%A8Response.Write(%2522mark123%2522)%3BResponse.End()%3B%E2%80%A8%23warning%20CS_RUN_MARKER"
 	if seg != want {
 		t.Errorf("csharp check segment mismatch\n got: %s\nwant: %s", seg, want)
@@ -556,7 +556,7 @@ func TestNemesCSharpSegmentCanonical(t *testing.T) {
 }
 
 func TestNemesCSharpShellSegmentHasHeaderName(t *testing.T) {
-	seg := nemesBuildCSharpSegment("shell", "", "n", "X-abc")
+	seg := nemesBuildCSharpSegment("shell", "", "n", "X-abc", "")
 	if !strings.Contains(seg, "Request.Headers%5B%2522X-abc%2522%5D") {
 		t.Errorf("csharp shell segment missing header name: %s", seg)
 	}
@@ -575,7 +575,7 @@ func TestNemesCSharpShellSegmentHasHeaderName(t *testing.T) {
 	o := nemesOptions{technique: "csharp", basePath: "/", dots: 8, maxSegment: 260}
 	// m is unused for csharp dispatch, but required by nemesBuildPath signature.
 	m := nemesCanonicalMarks()
-	seg = nemesBuildCSharpSegment("shell", "", randAlnum(8), "X-"+randAlnum(3))
+	seg = nemesBuildCSharpSegment("shell", "", randAlnum(8), "X-"+randAlnum(3), "")
 	if _, err := nemesBuildPath(o,
 		"Windows/Microsoft.NET/Framework64/v4.0.30319/Config/DefaultWsdlHelpGenerator.aspx",
 		seg, "", "plain", m); err != nil {

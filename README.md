@@ -1,6 +1,6 @@
 # 🌀 Shortscan
 
-**Shortscan v1.94.0** is an IIS short filename enumeration and recovery tool,
+**Shortscan v1.95.0** is an IIS short filename enumeration and recovery tool,
 rewritten and expanded by **TheZakMan** from the original project by **bitquark**.
 
 The rewrite reorganizes the original large script into a modular Go codebase.
@@ -29,6 +29,25 @@ The improvements cover both how the scanner works and how its results are presen
   repeatable scans and integration with other tools.
 
 The release notes below describe the individual techniques and their limitations.
+
+## What's new in 1.95.0
+
+- NemesIIS: **new `inline` exec mode** and **3-phase auto fallback** for
+  targets whose edge rejects even the csharp shell payload. On a host where
+  http.sys's effective UrlSegmentMaxLength is below ~218 bytes — a lowered
+  registry value or (more commonly) an edge/CDN with a stricter path cap —
+  the csharp shell payload (218 bytes decoded) is 400-rejected even though
+  the csharp check (90 bytes) landed. The new `inline` mode embeds the
+  command directly in the payload (no `Request.Headers["X-xxx"]` lookup,
+  saves ~13 bytes), so short commands like `whoami` fit at ~205 bytes.
+- `--cmd` on `technique=auto` now sweeps **universal → csharp shell →
+  csharp inline**, early-exit on the first hit. The result line names the
+  pair that actually landed, e.g. `(sweep landed via csharp, exec=inline)`.
+- `inline` is csharp-only (universal has no inline VB form); pinning
+  `--nemesiis-technique universal --nemesiis-exec inline` is rejected in
+  validation. Caveats: inline grows with the command length, so very long
+  payloads may not fit on strict edges — use `shell` or `temp` for those
+  when the budget allows.
 
 ## What's new in 1.94.0
 
