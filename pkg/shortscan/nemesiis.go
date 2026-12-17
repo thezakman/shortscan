@@ -2,6 +2,7 @@ package shortscan
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/tls"
 	"fmt"
 	"net"
@@ -855,6 +856,39 @@ func nemesProxyConnect(conn net.Conn, hostPort string, timeout time.Duration) er
 }
 
 // nemesSplitResponse separates the head from the body and de-chunks a chunked body.
+// nemesIsErrorPage returns true if the response body looks like an IIS/ASP.NET
+// error page that echoes back the request URL. Such pages (status 400/404/500
+// with "Detailed Error" enabled, or ASP.NET's "Server Error in Application.")
+// contain the ORIGINAL request path somewhere in the body — and our per-run
+// markers live inside that path, so a naive substring check mistakes the echo
+// for a real compile+execute. Every detection in this module ANDs on
+// !nemesIsErrorPage(body) and a 2xx status.
+//
+// The patterns are intentionally narrow: substrings only, UTF-8 safe, each one
+// a chunk of text that never appears in a legitimate compiled page serving a
+// marker.
+func nemesIsErrorPage(status string, body []byte) bool {
+	if !strings.Contains(status, " 2") { // not 2xx
+		return true
+	}
+	lo := bytes.ToLower(body)
+	for _, needle := range [][]byte{
+		[]byte("<title>iis "),              // "<title>IIS 10.0 Detailed Error - 400 Bad Request</title>"
+		[]byte("iis detailed error"),       // body header text on detailed-error pages
+		[]byte("detailed error information"),
+		[]byte("http error "),              // "HTTP Error 400.0"
+		[]byte("server error in '"),        // ASP.NET yellow screen
+		[]byte("requested url</div>"),      // specific label on the IIS error page
+		[]byte("physical path</div>"),      // same
+		[]byte("<h3>module</h3>"),           // IIS detailed error "Module" column
+	} {
+		if bytes.Contains(lo, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 func nemesSplitResponse(raw []byte) (string, []byte) {
 	idx := strings.Index(string(raw), "\r\n\r\n")
 	if idx < 0 {
@@ -987,11 +1021,22 @@ func nemesCheck(st *httpStats, target string, o nemesOptions) nemesCheckResult {
 			text := string(payload)
 			res.lastBody = text
 			counts[status]++
-			if sub := m.markRe.FindStringSubmatch(text); sub != nil {
-				res.vulnerable, res.machine, res.via, res.landing = true, sub[1], "body", targetRel
-				return res
+			// Only consider a body hit when the response was NOT an error page:
+			// IIS/ASP.NET detailed errors echo the request URL (which carries
+			// the marker), so a naive substring match on a 400/500 body is a
+			// false positive. 2xx + not-an-error-page is the honest signal.
+			errorPage := nemesIsErrorPage(status, payload)
+			if !errorPage {
+				if sub := m.markRe.FindStringSubmatch(text); sub != nil {
+					res.vulnerable, res.machine, res.via, res.landing = true, sub[1], "body", targetRel
+					return res
+				}
 			}
-			if strings.Contains(strings.ToLower(head), headerNeedle) {
+			// Header channel: only trust it when the status is 2xx. 4xx/5xx
+			// error pages can't carry a server-set custom header anyway (http.sys
+			// writes its own response), so the gate is really about not treating
+			// a request-echoing proxy as a hit.
+			if strings.Contains(status, " 2") && strings.Contains(strings.ToLower(head), headerNeedle) {
 				// Body was stripped/rewritten but the header channel survived.
 				res.vulnerable, res.via, res.landing = true, "header", targetRel
 				return res
@@ -1041,7 +1086,12 @@ func nemesCheckCSharp(st *httpStats, target string, o nemesOptions) nemesCheckRe
 		netFails = 0
 		res.lastBody = string(payload)
 		counts[status]++
-		if strings.Contains(string(payload), marker) {
+		// Honest csharp hit requires 2xx AND the marker in the body AND the
+		// body isn't an IIS/ASP.NET error page. The detailed-error page for a
+		// 400/404/500 on this very URL echoes the request path back (the marker
+		// lives inside that path), so a bare "contains marker" matched every
+		// IIS 10 with detailed errors on. See nemesIsErrorPage.
+		if !nemesIsErrorPage(status, payload) && strings.Contains(string(payload), marker) {
 			res.vulnerable, res.via, res.landing = true, "body", targetRel
 			// No machine-name channel in the C# payload; leave Machine empty.
 			return res

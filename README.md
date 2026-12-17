@@ -1,6 +1,6 @@
 # 🌀 Shortscan
 
-**Shortscan v1.95.0** is an IIS short filename enumeration and recovery tool,
+**Shortscan v1.96.0** is an IIS short filename enumeration and recovery tool,
 rewritten and expanded by **TheZakMan** from the original project by **bitquark**.
 
 The rewrite reorganizes the original large script into a modular Go codebase.
@@ -29,6 +29,28 @@ The improvements cover both how the scanner works and how its results are presen
   repeatable scans and integration with other tools.
 
 The release notes below describe the individual techniques and their limitations.
+
+## What's new in 1.96.0
+
+- NemesIIS: **CRITICAL false-positive fix.** The check paths matched the marker
+  anywhere in the response body without checking the status code or whether the
+  body was an IIS/ASP.NET detailed-error page. Every modern IIS 10 with
+  Detailed Errors enabled echoes the request URL (including our random marker,
+  which lives inside that URL) into its 400/404/500 error body — so a target
+  that REJECTED the payload with 400 Bad Request looked "vulnerable" to
+  shortscan because the echoed marker was treated as a real r.Write output.
+  Caught by sending the exact payload with `curl --path-as-is` and comparing
+  the body byte-for-byte against a benign URL of the same shape (both ended
+  in the same error page carrying the marker).
+
+  Fix: new `nemesIsErrorPage(status, body)` helper gates both the universal
+  marker regex and the csharp marker substring. A hit now requires:
+  1. Status in the 2xx range
+  2. Body is NOT an IIS/ASP.NET detailed-error page (titles, `Server Error in`,
+     `HTTP Error `, the Requested URL / Physical Path / Module labels)
+  3. The marker still appears in the body (universal also keeps its
+     per-run `X-<rand>` response-header channel as a secondary signal)
+  The csharp check's header-fallback is likewise gated to 2xx.
 
 ## What's new in 1.95.0
 
