@@ -1,6 +1,6 @@
 # 🌀 Shortscan
 
-**Shortscan v1.91.1** is an IIS short filename enumeration and recovery tool,
+**Shortscan v1.92.0** is an IIS short filename enumeration and recovery tool,
 rewritten and expanded by **TheZakMan** from the original project by **bitquark**.
 
 The rewrite reorganizes the original large script into a modular Go codebase.
@@ -29,6 +29,21 @@ The improvements cover both how the scanner works and how its results are presen
   repeatable scans and integration with other tools.
 
 The release notes below describe the individual techniques and their limitations.
+
+## What's new in 1.92.0
+
+- NemesIIS: **`[VULNERABLE]`** (red, no `!!`) replaces the old `[!! VULNERABLE]`
+  / `[!! RCE]` / `[!! CVE-2026-142748]` markers in all three hit lines (check,
+  exec, auto hook). Less shouty, same signal.
+- NemesIIS: per-candidate trace under **`-v`**. `-v 1` prints one `[v] [i/N]
+  <family> <short> -> <status>  body="..."` line per attempt so you can see
+  each probe go out and debug false negatives; `-v 2` raises the body preview
+  to ~400 chars and adds the full URL path. Works for every technique and
+  every exec mode. Human output only; JSON/ndjson/csv modes already carry
+  per-record data inline.
+- NemesIIS: remove the status bar's redundant `target N/M` prefix under
+  `-l` / `@file` / stdin. The per-host header already carries `[N/M]`; the
+  bar now just shows the per-candidate `[k/total]` and the family + landing.
 
 ## What's new in 1.91.1
 
