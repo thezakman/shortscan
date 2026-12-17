@@ -286,8 +286,36 @@ func applyAutoCascade(a *arguments) {
 	}
 }
 
+// normalizeVerboseShorthand rewrites "-v" with no numeric argument into "-v 1"
+// before go-arg sees it — otherwise "shortscan --nemesiis -v" bails with
+// "missing value for -v" since -v is typed as int. Preserves every other form:
+//   -v 2   → kept as-is
+//   -v --nemesiis → "-v 1 --nemesiis" (next token isn't a digit)
+//   --verbose  → not touched (go-arg handles the alias)
+func normalizeVerboseShorthand() {
+	out := make([]string, 0, len(os.Args)+1)
+	for i := 0; i < len(os.Args); i++ {
+		a := os.Args[i]
+		out = append(out, a)
+		if a != "-v" {
+			continue
+		}
+		next := ""
+		if i+1 < len(os.Args) {
+			next = os.Args[i+1]
+		}
+		// If the next token exists and starts with a digit, it's the -v value.
+		// Otherwise (end of args, or next is a flag / non-numeric), inject "1".
+		if next == "" || next[0] < '0' || next[0] > '9' {
+			out = append(out, "1")
+		}
+	}
+	os.Args = out
+}
+
 func Run() {
 	rand.Seed(time.Now().UTC().UnixNano())
+	normalizeVerboseShorthand()
 	p := arg.MustParse(&args)
 	// --verbose is an alias for -v 1 for operators who expect the standard Unix
 	// flag; -v with an explicit number still wins (so --verbose -v 2 behaves as -v 2).
