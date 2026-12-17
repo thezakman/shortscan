@@ -134,7 +134,7 @@ func (ac *attackConfig) flushDeferredFindings() {
 }
 
 // Version, rainbow table magic, default character set
-const version = "1.82.2"
+const version = "1.91.0"
 const rainbowMagic = "#SHORTSCAN#"
 const alphanum = "JFKGOTMYVHSPCANDXLRWEBQUIZ8549176320"
 
@@ -1429,6 +1429,9 @@ func Scan(urls []string, hc *http.Client, st *httpStats, wc *wordlistConfig, mk 
 		// --desync-probe stays available for full per-variant detail on any host.
 		if (args.Auto || args.Full) && (len(ac.tildes) > 0 || strings.Contains(strings.ToLower(srv), "iis")) {
 			runDesyncAuto(url, st)
+			// CVE-2026-142748 (NemesIIS) unauthenticated RCE check: once per IIS host,
+			// silent unless vulnerable. Check-only (benign marker, never a command).
+			nemesIISAuto(url, st)
 		}
 
 		detectionOracle := ac.detectionOracle

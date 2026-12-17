@@ -1,6 +1,6 @@
 # 🌀 Shortscan
 
-**Shortscan v1.82.2** is an IIS short filename enumeration and recovery tool,
+**Shortscan v1.91.0** is an IIS short filename enumeration and recovery tool,
 rewritten and expanded by **TheZakMan** from the original project by **bitquark**.
 
 The rewrite reorganizes the original large script into a modular Go codebase.
@@ -29,6 +29,141 @@ The improvements cover both how the scanner works and how its results are presen
   repeatable scans and integration with other tools.
 
 The release notes below describe the individual techniques and their limitations.
+
+## What's new in 1.91.0
+
+- NemesIIS: show **target progress** under `-l` / `@file` / stdin. The per-host
+  header now carries `[N/M]` (e.g. `[NEMESIIS] [12/40] https://host/`) and the
+  live stderr status bar's phase becomes `nemesiis target N/M` so a bulk scan
+  tells you which URL it's on. Hidden when there's only one target (compact
+  single-URL output stays unchanged).
+
+## What's new in 1.90.0
+
+- NemesIIS: **`--nemesiis` default now sweeps every technique** (universal then
+  csharp), matching the `--auto` hook. Before, a bare `--nemesiis` without
+  `--nemesiis-technique` only tried universal and reported "not confirmed" on
+  hosts that are only reachable via csharp (worker pools on CLR v2/v1.1, missing
+  aspnet_webadmin page). New sentinel `auto` is the default — pick `universal` /
+  `csharp` / `page*` explicitly if you want a specific one. When combined with
+  `--cmd`, `auto` resolves to `universal` automatically (the temp exec mode has no
+  csharp payload). The verdict line names which technique landed and the suggested
+  exploit command carries the right flags for that technique.
+
+## What's new in 1.89.0
+
+- NemesIIS: **`--auto` and `--full` now sweep both techniques (universal + csharp)**
+  in that order, stopping at the first confirmed hit. Previously only the universal
+  (VB WinSxS) technique ran under auto; a target vulnerable only through C# (worker
+  pool on CLR v2/v1.1, or missing/broken aspnet_webadmin page) looked clean. Cost:
+  `--auto` = 7 universal + 1 csharp = **8 requests** per IIS host; `--full` = full
+  universal (~60) + full csharp (6) = **~66 requests** per IIS host. The verdict
+  line and the suggested exploit command now report which technique landed.
+- NemesIIS: fixed a ~5% flake in `TestNemesBuildCmdline` where a random `errFile`
+  that happened to start with `e` matched a bare `%TEMP%\e` substring. Legacy
+  patterns are now anchored past the single-char name (e.g. `%TEMP%\e &`).
+
+## What's new in 1.88.0
+
+- NemesIIS: **`csharp` injection technique** — a 4th technique, alongside universal
+  / page-cookieless / page. Instead of a WinSxS VB page, it targets the
+  `DefaultWsdlHelpGenerator.aspx` shipped with every .NET Framework install under
+  `C:\Windows\Microsoft.NET\Framework[64]\<v1.1.4322|v2.0.50727|v4.0.30319>\Config\`
+  — 6 built-in landing pages that compile as C#. The C# `#line` pragma opens with
+  an ASCII quote that is illegal in Windows filenames, so the payload sends
+  `%2522` (double-encoded quote); the first HTTP decode yields `%22`, the compiler
+  does its own decode and the real `"` closes the literal. After that U+2028
+  terminates the line and `#warning` ends the file. Useful on hosts where the
+  WinSxS webadmin page is missing or compiling as something else, and on worker
+  pools whose current CLR is v2 or v1.1 (where the VB WinSxS trick does not apply).
+- NemesIIS: **`stage` exec mode** — fire-and-forget via
+  `WScript.Shell.Run(cmd, 0, False)`. The request returns immediately (no wait);
+  captures no output. Built for reverse-shell callers, PowerShell stagers, and
+  droppers whose output flows back through your own listener rather than HTTP.
+
+## What's new in 1.87.0
+
+- NemesIIS: **`psi` exec mode** — single-request RCE that captures BOTH stdout and
+  stderr without leaving a disk artifact. Body = stdout + `0x01` + stderr (byte
+  0x01 never appears in normal cmd output, so the client splits cleanly). Fills
+  the gap between `temp` (two requests, uses `%TEMP%`, captures stderr) and
+  `shell` (one request, no disk, stdout only).
+- NemesIIS: **`--nemesiis-shell` interactive REPL**. Opens a persistent prompt
+  against one target; the first command sweeps the full candidate list to find a
+  working landing page, every subsequent command reuses it. That drops per-command
+  cost from ~60 requests to **1 request** (shell/psi modes) or 2 (temp mode).
+  Built-in commands: `/landing` (show the cached winsxs path), `/exit`.
+  Honours `--nemesiis-exec` and `--nemesiis-url-style`.
+
+## What's new in 1.86.0
+
+- NemesIIS: **WAF URL-shape variants** (`--nemesiis-url-style`). A WAF that regexes
+  on the literal `Windows/WinSxS/` is bypassable because HTTP.sys canonicalises path
+  casing and backslash separators server-side, so the request still lands. Four
+  styles — `plain` (default), `case` (`WiNdOwS/WiNsXs/`), `backslash`
+  (`Windows\WinSxS\`), `combo` (both) — plus `sweep`, which tries every style per
+  candidate for 4× requests but one-shot bypass against unknown filters.
+- NemesIIS status bar: now shows the proper landing-page family (`webadmin` /
+  `pswa` / `rdweb` / `sfn-pswa` / `sfn-rdweb`) and the queue position
+  `[N/total]` — so a long sweep is readable instead of a repeating "universal".
+  Also shows the URL-style tag under `sweep`.
+
+## What's new in 1.85.0
+
+- NemesIIS: **per-run randomised on-wire identifiers** to defeat static signatures.
+  The public PoCs hardcode `NEMESIIS-RCE` / `NEMESIIS-END` / `X-NemesIIS` / `X-C` /
+  `X-Cmd` / `%TEMP%\o` / `%TEMP%\e`, plus the `ssss…`/`?x` URL padding, and all of
+  those strings now show up in WAF/IDS/EDR signature sets. Every run now mints a
+  fresh identifier for each of them (the mechanics of the URL path, `/(X(A))/`, `...`
+  traversal, `\..` PathInfo tail, stay unchanged because they are load-bearing for
+  the bug). Two runs against the same target produce zero overlap on these bytes.
+- NemesIIS progress: the live stderr status bar now shows a `nemesiis` phase and the
+  current landing page being tried, so a long sweep (standalone or under `--auto`)
+  is visibly moving instead of looking frozen.
+- NemesIIS standalone output starts with a blank line after the banner, matching
+  the rest of the tool's modes.
+
+## What's new in 1.84.0
+
+- NemesIIS (CVE-2026-142748) module hardened with techniques from the public PoCs:
+  - **Two-channel check.** The marker is now written to the body in two halves
+    (`NEMESIIS-R` + `CE:`, so a URL-echoing error page can never forge it) AND the
+    nonce is set as an `X-NemesIIS` response header, a second channel that confirms
+    the hit even when a front end or proxy rewrites the response body. Matches the
+    canonical PoC / Nuclei structure.
+  - **Extra landing pages.** Beyond `aspnet_webadmin/default.aspx`, the standalone and
+    `--full` sweeps now also try the PowerShell Web Access and RD Web Access pages
+    (`logon.aspx`, `Logon.aspx`, `RDP.aspx`, `files.aspx`, `Browser.aspx`) for Windows
+    Server 2012 R2 / 2016 / 2019 / 2022, including their 8.3 short-name aliases. Server
+    2012 R2 gets no patch for this CVE and the webadmin page does not serve there, so
+    these are the route for that class of host.
+  - **Single-request exec mode.** `--nemesiis-exec shell` runs the command in one
+    request via `WScript.Shell.Exec`, reflecting stdout straight in the response body,
+    with no `%TEMP%` disk artifacts (useful when `%TEMP%` is not writable or file
+    writes are watched). The default `temp` mode keeps the two-request flow that also
+    captures stderr.
+
+## What's new in 1.83.0
+
+- New module `nemesiis.go` for **CVE-2026-142748 (NemesIIS)**, the unauthenticated
+  IIS + ASP.NET Framework RCE (Searchlight Cyber / VulnCheck; fixed in the 2026-12-08
+  Patch Tuesday). `--nemesiis <url>` validates the flaw by making the target
+  compile+run an injected VB payload that echoes a random marker and its machine
+  name (benign check); add `--cmd "<command>"` to run a command through the same
+  primitive (output read back via `%TEMP%`, as the `w3wp.exe` app-pool identity).
+  The byte-exact exploit path (`/(X(A))/` cookieless + `...` traversal into the
+  WinSxS `aspnet_webadmin` page) is sent over a raw socket. Universal, page-cookieless
+  and page techniques are supported (`--nemesiis-technique`), with knobs
+  `--nemesiis-winsxs`, `--nemesiis-page`, `--nemesiis-base-path`, `--nemesiis-dots`
+  and `--nemesiis-max-segment`. Under `--auto`/`--full` the **check** runs
+  automatically once per IIS host (quiet unless vulnerable; `--auto` tries the
+  confirmed candidate head, `--full` the whole WinSxS list). AUTHORISED TARGETS ONLY.
+
+## What's new in 1.82.3
+
+- Recover directory candidates through exact same-origin slash redirects when
+  slash-terminated requests are inconclusive. Random controls reject generic
+  slash redirects. Discovery prints its entry count and queued paths.
 
 ## What's new in 1.82.2
 
@@ -463,9 +598,10 @@ shortscan https://example.test/ \
   Other dotted names, spaces and query syntax are skipped for discovery. Absolute URLs and parent
   traversal are excluded. Discovery respects concurrency, rate, proxy and time
   settings and runs before vulnerability checks, including on bases without 8.3.
-  Three random-directory controls suppress generic status responses. Distinct
-  `200`, `204`, `401` and `403` responses enter the validation queue. Redirects
-  and same-status soft responses are skipped. `-V` skips directory discovery.
+  Random slash and bare-path controls suppress generic status and redirect responses. Distinct
+  `200`, `204`, `401` and `403` responses enter the validation queue. When needed, bare paths are checked for
+  a redirect to the exact same-origin slash path. Other redirects and same-status
+  soft responses are skipped. `-V` skips directory discovery.
 - `-w / --wordlist` is now **repeatable** (load several wordlists; duplicates are de-duped)
 - Positional URLs accept `@file.txt` to load lines inline
 - `-X / --relax` reports tentative matches (Jakarta/CFM/SVC stacks where every status looks like a hit)
@@ -540,6 +676,14 @@ To scan many hosts at once, pipe a list on stdin and fan out with `--parallel`:
 ```
 cat hosts.txt | shortscan --parallel 10 --maxtime 300
 ```
+
+To check (and then exploit) **CVE-2026-142748 (NemesIIS)**, the unauthenticated
+IIS + ASP.NET Framework RCE, on an authorised target:
+```
+shortscan --nemesiis https://www.example.org/
+shortscan --nemesiis --cmd "whoami /all" https://www.example.org/
+```
+The check also runs automatically, once per IIS host, under `--auto`/`--full`.
 
 To test for Source Code Disclosure in ASP.NET `::$INDEX_ALLOCATION` and `:$i30:$INDEX_ALLOCATION` vulnerabilities:
 ```
@@ -786,6 +930,7 @@ aliasprobe.go   standalone --exact-short bodyless alias differential
 bitmapprofile.go read-only $BITMAP directory-index/high-water profile
 bypass.go       unified --bypass-probe cookieless native-control bypass
 source.go       --retrieve direct 8.3 disclosure and --source-probe chain
+nemesiis.go     --nemesiis CVE-2026-142748 unauth RCE check + --cmd exploit
 indexchain.go   -i/--full reserved ASP.NET folder ::$INDEX_ALLOCATION sweep
 fingerprint.go  conservative IIS/ASP.NET/WebDAV signal classification
 customsfn.go    --custom-sfn custom short-name content read

@@ -27,3 +27,6 @@ coverage.out
 
 # Source-disclosure loot (downloaded DLLs)
 /shortscan-loot/
+
+# Session transcripts (private, local-only)
+codex-session-*.md

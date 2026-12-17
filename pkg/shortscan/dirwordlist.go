@@ -1,6 +1,7 @@
 package shortscan
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -56,17 +57,38 @@ func loadDirectoryWords(a arguments) ([]string, error) {
 	return words, nil
 }
 
+// Canonical slash redirects must resolve to the exact candidate on the same origin.
+func directorySlashRedirect(res *http.Response, requested string) bool {
+	if res.StatusCode != 301 && res.StatusCode != 302 && res.StatusCode != 307 && res.StatusCode != 308 {
+		return false
+	}
+	base, err := url.Parse(requested)
+	if err != nil {
+		return false
+	}
+	location, err := res.Location()
+	if err != nil {
+		return false
+	}
+	location = base.ResolveReference(location)
+	return location.Scheme == base.Scheme && location.Host == base.Host &&
+		location.EscapedPath() == base.EscapedPath()+"/" && location.RawQuery == "" && location.Fragment == ""
+}
+
 // Only differential responses against repeated missing-directory controls enter
 // the scan queue. Every queued path still undergoes normal 8.3 calibration.
 func discoverWordlistDirectories(hc *http.Client, st *httpStats, base string, words []string, timedOut func() bool) []string {
 	progress.startWordlist(base, len(words))
+	printHuman(fmt.Sprintf("[DIR-WORDLIST] starting %s · %d entries", base, len(words)))
 	missing := make(map[int]bool)
+	allowSlashRedirect := true
 	for i := 0; i < 3; i++ {
 		if timedOut() {
 			log.WithField("base", base).WithField("untested", len(words)).Warn("Directory wordlist skipped: time budget exhausted before controls completed")
 			return nil
 		}
-		res, err := fetchStatus(hc, st, "GET", base+randAlnum(24)+"/")
+		control := base + randAlnum(24)
+		res, err := fetchStatus(hc, st, "GET", control+"/")
 		if err != nil {
 			log.WithField("base", base).WithError(err).Warn("Directory wordlist skipped: control request failed")
 			return nil
@@ -76,6 +98,10 @@ func discoverWordlistDirectories(hc *http.Client, st *httpStats, base string, wo
 			return nil
 		}
 		missing[res.StatusCode] = true
+		bare, err := fetchStatus(hc, st, "GET", control)
+		if err != nil || bare.StatusCode == 429 || bare.StatusCode >= 500 || directorySlashRedirect(bare, control) {
+			allowSlashRedirect = false
+		}
 	}
 	concurrency := args.Concurrency
 	if concurrency < 1 {
@@ -100,6 +126,21 @@ func discoverWordlistDirectories(hc *http.Client, st *httpStats, base string, wo
 					continue
 				}
 				res, err := fetchStatus(hc, st, "GET", base+words[index])
+				// Count one dictionary entry even if it needs both slash variants.
+				if allowSlashRedirect && !timedOut() && (err != nil || missing[res.StatusCode] || res.StatusCode >= 300) {
+					bareURL := strings.TrimSuffix(base+words[index], "/")
+					bare, bareErr := fetchStatus(hc, st, "GET", bareURL)
+					if bareErr == nil && directorySlashRedirect(bare, bareURL) {
+						outcomes[index] = matched
+						progress.incWordlistDone()
+						continue
+					}
+					if bareErr != nil {
+						err = bareErr
+					} else if bare.StatusCode == 429 || bare.StatusCode >= 500 {
+						res = bare
+					}
+				}
 				progress.incWordlistDone()
 				if err != nil || res.StatusCode == 429 || res.StatusCode >= 500 {
 					outcomes[index] = inconclusive
@@ -137,6 +178,10 @@ func discoverWordlistDirectories(hc *http.Client, st *httpStats, base string, wo
 		case matched:
 			found = append(found, base+words[index])
 		}
+	}
+	printHuman(fmt.Sprintf("[DIR-WORDLIST] %s · %d entries · %d queued · %d inconclusive · %d untested", base, len(words), len(found), failed, pending))
+	for _, candidate := range found {
+		printHuman(fmt.Sprintf("[DIR-WORDLIST] queued %s", candidate))
 	}
 	if failed+pending > 0 {
 		log.WithFields(log.Fields{"base": base, "total": len(words), "inconclusive": failed, "untested": pending}).Warn("Directory wordlist partially assessed")

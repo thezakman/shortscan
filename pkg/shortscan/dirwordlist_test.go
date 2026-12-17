@@ -95,3 +95,31 @@ func TestDirectoryPartialCoverageWarning(t *testing.T) {
 		}
 	}
 }
+
+// A directory can return the same 403 as missing slash paths and still disclose
+// its existence through /logs -> /logs/. Generic slash redirects must be rejected.
+func TestDirectoryCanonicalRedirectRecovery(t *testing.T) {
+	old := args
+	defer func() { args = old }()
+	args.Concurrency = 2
+	for _, generic := range []bool{false, true} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasSuffix(r.URL.Path, "/") && (generic || r.URL.Path == "/logs") {
+				http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)
+				return
+			}
+			w.WriteHeader(http.StatusForbidden)
+		}))
+		client := server.Client()
+		client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+		got := discoverWordlistDirectories(client, &httpStats{}, server.URL+"/", []string{"logs/", "absent/"}, func() bool { return false })
+		server.Close()
+		var want []string
+		if !generic {
+			want = []string{server.URL + "/logs/"}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("generic=%v got %v want %v", generic, got, want)
+		}
+	}
+}
