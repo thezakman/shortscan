@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/shortscan-logo.png" alt="ShortScan logo" width="720">
+</p>
+
 # 🌀 Shortscan
 
 **Shortscan v1.96.1** is an IIS short filename enumeration and recovery tool,
