@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/thezakman/shortscan/pkg/levenshtein"
-	"github.com/thezakman/shortscan/pkg/maths"
 )
 
 // Tier B multi-oracle fallback: a body-content differential on
@@ -66,7 +65,7 @@ func sizeOracleNoiseFloor(hc *http.Client, st *httpStats, url, suffix string, n 
 	}
 	for i := 0; i < len(samples); i++ {
 		for j := i + 1; j < len(samples); j++ {
-			denom := maths.Max(len(samples[i]), len(samples[j]))
+			denom := max(len(samples[i]), len(samples[j]))
 			if denom == 0 {
 				continue
 			}
@@ -106,7 +105,7 @@ func calibrateSizeOracle(url string, hc *http.Client, st *httpStats, ac *attackC
 			if err != nil {
 				return 0, false
 			}
-			denom := maths.Max(len(baselineBody), len(body))
+			denom := max(len(baselineBody), len(body))
 			if denom == 0 {
 				return 0, false
 			}

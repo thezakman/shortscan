@@ -134,7 +134,7 @@ func (ac *attackConfig) flushDeferredFindings() {
 }
 
 // Version, rainbow table magic, default character set
-const version = "1.96.0"
+const version = "1.96.1"
 const rainbowMagic = "#SHORTSCAN#"
 const alphanum = "JFKGOTMYVHSPCANDXLRWEBQUIZ8549176320"
 
@@ -422,7 +422,7 @@ func discoverProfileChars(hc *http.Client, st *httpStats, baseURL string, profil
 		extHit[tilde] = make(map[string]bool)
 		dotExtHit[tilde] = make(map[string]bool)
 	}
-	csem := make(chan struct{}, args.Concurrency)
+	csem := make(chan struct{}, concurrencyLimit())
 	cwg := new(sync.WaitGroup)
 	for shape := 0; shape < 3; shape++ {
 		for _, char := range args.Characters {
@@ -1620,7 +1620,7 @@ func Scan(urls []string, hc *http.Client, st *httpStats, wc *wordlistConfig, mk 
 		ac.foundFiles = make(map[string]struct{})
 		ac.foundDirectories = make(map[string]struct{})
 		progress.setPhase("enumerating")
-		sem := make(chan struct{}, args.Concurrency)
+		sem := make(chan struct{}, concurrencyLimit())
 		for i := range ac.oracleProfiles {
 			profile := &ac.oracleProfiles[i]
 			wg := new(sync.WaitGroup)

@@ -136,7 +136,7 @@ func runDirConfirm(bases []string, names []string, hc *http.Client, st *httpStat
 // package, so a scan pays the one calibration probe once, not per candidate.
 var (
 	dirConfirmOracleMu sync.Mutex
-	dirConfirmOracle   = map[string]bool{}      // origin -> oracle usable
+	dirConfirmOracle   = map[string]bool{}       // origin -> oracle usable
 	dirConfirmOnce     = map[string]*sync.Once{} // origin -> single-flight calibration
 )
 

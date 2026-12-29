@@ -1,6 +1,6 @@
 # 🌀 Shortscan
 
-**Shortscan v1.96.0** is an IIS short filename enumeration and recovery tool,
+**Shortscan v1.96.1** is an IIS short filename enumeration and recovery tool,
 rewritten and expanded by **TheZakMan** from the original project by **bitquark**.
 
 The rewrite reorganizes the original large script into a modular Go codebase.
@@ -29,6 +29,17 @@ The improvements cover both how the scanner works and how its results are presen
   repeatable scans and integration with other tools.
 
 The release notes below describe the individual techniques and their limitations.
+
+## What's new in 1.96.1
+
+- Dotfiles such as `.env` are now flagged as sensitive, and `.env` is queued for
+  the source-disclosure probe.
+- WebDAV name-lift: falls back to the href when a server returns a path-like
+  `displayname`, and no longer lists already-known names with spaces as new.
+- `--desync-probe` frames responses properly, so a status line echoed in a body
+  is no longer counted as a separate response.
+- Updated Go to 1.26.12 and `golang.org/x/net` to 0.64.0, clearing four
+  `govulncheck` advisories. Removed the redundant `pkg/maths` package.
 
 ## What's new in 1.96.0
 
@@ -768,7 +779,7 @@ In addition to standard discovery methods Shortscan also uses a unique checksum 
 
 ### Quick install
 
-Using [Go](https://golang.org/) 1.26.10 or newer:
+Using [Go](https://golang.org/) 1.26.12 or newer:
 
 ```
 go install github.com/thezakman/shortscan/cmd/shortscan@latest
@@ -1081,7 +1092,6 @@ pkg/hashrecover  meet-in-the-middle inversion of the 16-bit collision checksum
 pkg/shortutil    8.3 name/checksum generation and the shortutil CLI
 pkg/dotnetmeta   dependency-free .NET assembly metadata reader (shortloot / peinspect)
 pkg/levenshtein  edit-distance oracle for response-body comparison
-pkg/maths        small integer helpers
 ```
 
 ## Utility

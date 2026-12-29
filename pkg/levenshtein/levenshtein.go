@@ -1,9 +1,5 @@
 package levenshtein
 
-import (
-	"github.com/thezakman/shortscan/pkg/maths"
-)
-
 // Distance returns the Levenshtein edit distance for two strings
 // Borrowed from: https://en.wikibooks.org/wiki/Algorithm_Implementation/Strings/Levenshtein_distance#Go
 func Distance(a, b string) int {
@@ -35,11 +31,11 @@ func Distance(a, b string) int {
 		fj1 := f[0]
 		f[0]++
 		for _, cb := range right {
-			mn := maths.Min(f[j]+1, f[j-1]+1)
+			mn := min(f[j]+1, f[j-1]+1)
 			if cb != ca {
-				mn = maths.Min(mn, fj1+1)
+				mn = min(mn, fj1+1)
 			} else {
-				mn = maths.Min(mn, fj1)
+				mn = min(mn, fj1)
 			}
 
 			fj1, f[j] = f[j], mn

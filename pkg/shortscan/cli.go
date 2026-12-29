@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/alexflint/go-arg"
 	"github.com/fatih/color"
@@ -289,9 +288,10 @@ func applyAutoCascade(a *arguments) {
 // normalizeVerboseShorthand rewrites "-v" with no numeric argument into "-v 1"
 // before go-arg sees it — otherwise "shortscan --nemesiis -v" bails with
 // "missing value for -v" since -v is typed as int. Preserves every other form:
-//   -v 2   → kept as-is
-//   -v --nemesiis → "-v 1 --nemesiis" (next token isn't a digit)
-//   --verbose  → not touched (go-arg handles the alias)
+//
+//	-v 2   → kept as-is
+//	-v --nemesiis → "-v 1 --nemesiis" (next token isn't a digit)
+//	--verbose  → not touched (go-arg handles the alias)
 func normalizeVerboseShorthand() {
 	out := make([]string, 0, len(os.Args)+1)
 	for i := 0; i < len(os.Args); i++ {
@@ -314,7 +314,9 @@ func normalizeVerboseShorthand() {
 }
 
 func Run() {
-	rand.Seed(time.Now().UTC().UnixNano())
+	// Go 1.20+ seeds the global math/rand source randomly at startup, so an
+	// explicit Seed is no longer needed (and rand.Seed is deprecated). Randomised
+	// payloads/tokens stay random per run without it.
 	normalizeVerboseShorthand()
 	p := arg.MustParse(&args)
 	// --verbose is an alias for -v 1 for operators who expect the standard Unix

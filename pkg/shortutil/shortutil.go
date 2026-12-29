@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"github.com/alexflint/go-arg"
 	"github.com/fatih/color"
-	"github.com/thezakman/shortscan/pkg/maths"
 	"io"
 	"log"
 	"math"
@@ -151,7 +150,7 @@ func Gen8dot3(file string, ext string) (bool, string, string) {
 	// Trim and return the names. fr/er are guaranteed pure ASCII (one byte
 	// per character) by stripNonASCII, so slicing by byte count here is the
 	// same as slicing by character count.
-	return r, fr[:maths.Min(len(fr), 6)], er[:maths.Min(len(er), 3)]
+	return r, fr[:min(len(fr), 6)], er[:min(len(er), 3)]
 
 }
 
@@ -200,6 +199,7 @@ func ChecksumWords(fh io.Reader, paramRegex *regexp.Regexp, variants bool) []wor
 		if variants {
 			vs[Checksum(strings.ToLower(w))] = struct{}{}
 			vs[Checksum(strings.ToUpper(w))] = struct{}{}
+			//lint:ignore SA1019 strings.Title is intentional: must stay byte-identical to shortscan's referenceChecksums and the shipped rainbow wordlist
 			vs[Checksum(strings.Title(w))] = struct{}{}
 		}
 		// Concatenate the variant checksums in sorted order so the rainbow

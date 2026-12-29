@@ -164,6 +164,8 @@ func sensitiveDisclosureLabel(name string) (string, bool) {
 	case strings.HasSuffix(n, ".pfx"), strings.HasSuffix(n, ".pem"),
 		strings.HasSuffix(n, ".key"), strings.HasSuffix(n, ".p12"):
 		return "private key/cert", true
+	case n == ".env" || strings.HasSuffix(n, ".env"):
+		return "environment secrets", true
 	case strings.HasSuffix(n, ".mdf"), strings.HasSuffix(n, ".bak"):
 		return "database/backup", true
 	}

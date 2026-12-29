@@ -1,7 +1,9 @@
 package shortscan
 
 import (
+	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	nurl "net/url"
@@ -128,11 +130,31 @@ func teDesyncProbe(hostPort, host, headerBlock string) ([]string, error) {
 			break
 		}
 	}
+	return parseHTTP11StatusLines(string(out)), nil
+}
+
+// parseHTTP11StatusLines returns the status ("200 OK") of each HTTP/1.1 response
+// in a raw connection buffer. Responses are framed with http.ReadResponse, not by
+// searching for "HTTP/1.1 ": a body may contain that text, and a real second
+// response follows a Content-Length body directly, with no CRLF before it.
+// Parsing stops at the first malformed or truncated response.
+func parseHTTP11StatusLines(raw string) []string {
 	var statuses []string
-	for _, part := range strings.Split(string(out), "HTTP/1.1 ")[1:] {
-		statuses = append(statuses, strings.SplitN(part, "\r\n", 2)[0])
+	br := bufio.NewReader(strings.NewReader(raw))
+	for {
+		res, err := http.ReadResponse(br, nil)
+		if err != nil {
+			return statuses
+		}
+		if res.ProtoAtLeast(1, 1) {
+			statuses = append(statuses, res.Status)
+		}
+		_, err = io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		if err != nil {
+			return statuses
+		}
 	}
-	return statuses, nil
 }
 
 // teExpectedSecondStatus calibrates the response to the exact clean request that
@@ -159,11 +181,11 @@ func teExpectedSecondStatus(hostPort, host string) (string, error) {
 			break
 		}
 	}
-	parts := strings.Split(string(out), "HTTP/1.1 ")
-	if len(parts) < 2 {
+	statuses := parseHTTP11StatusLines(string(out))
+	if len(statuses) == 0 {
 		return "", fmt.Errorf("calibration returned no HTTP/1.1 status")
 	}
-	return strings.SplitN(parts[1], "\r\n", 2)[0], nil
+	return statuses[0], nil
 }
 
 // finalStatuses drops 1xx interim responses (e.g. "100 Continue"), which are not

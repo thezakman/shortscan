@@ -118,7 +118,7 @@ func parseConfiguredHeader(raw string) (name, value string, host bool, err error
 	}
 	host = strings.EqualFold(name, "host")
 	if host && value == "" {
-		return "", "", false, fmt.Errorf("Host header must not be empty")
+		return "", "", false, fmt.Errorf("host header must not be empty")
 	}
 	return name, value, host, nil
 }
@@ -399,6 +399,18 @@ func fetchStatusWithHeaders(hc *http.Client, st *httpStats, method, url string, 
 	res.Body = http.NoBody
 	recordHTTPStats(st, req, res, retries, 0)
 	return res, nil
+}
+
+// concurrencyLimit returns args.Concurrency floored at 1. The CLI rejects
+// --concurrency < 1, but Scan is an importable library entrypoint: a caller that
+// leaves Concurrency at its zero value would otherwise size a worker semaphore as
+// make(chan struct{}, 0) — unbuffered — and the "acquire then release in the same
+// goroutine" pattern would deadlock. Flooring keeps embedded use safe.
+func concurrencyLimit() int {
+	if args.Concurrency < 1 {
+		return 1
+	}
+	return args.Concurrency
 }
 
 // buildClient builds the configured *http.Client honouring proxy/TLS/HTTP2 flags

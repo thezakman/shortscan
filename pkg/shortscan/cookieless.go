@@ -76,7 +76,10 @@ func percentEncodeSessionToken(token string) string {
 
 // replaceBinALLOCATION replaces bin::$INDEX_ALLOCATION with a valid path to download .DLL
 func replaceBinALLOCATION(url string) string {
-	u, _ := nurl.Parse(url)
+	u, err := nurl.Parse(url)
+	if err != nil || u == nil {
+		return url
+	}
 	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
 	lastSegment := segments[len(segments)-1]
 

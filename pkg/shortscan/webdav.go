@@ -252,7 +252,14 @@ func propfindChildren(hc *http.Client, st *httpStats, dir string) ([]davChild, i
 func childName(r davResponse, hrefPath string) string {
 	for _, ps := range r.Propstats {
 		if dn := strings.TrimSpace(ps.Prop.Displayname); dn != "" {
-			return dn
+			// A compliant displayname is a bare file/dir name. A non-compliant server
+			// may emit a path-style displayname ("/site/secret.config"); validChildName
+			// would reject it and the child would be dropped entirely, so fall back to
+			// the href basename (always a clean segment) rather than lose the name.
+			if validChildName(dn) {
+				return dn
+			}
+			break
 		}
 	}
 	base := path.Base(strings.TrimRight(hrefPath, "/"))
@@ -359,7 +366,11 @@ func reportWebDAVLift(ac *attackConfig, dir, dav string, children []davChild, tr
 	shown := make([]davChild, 0, len(children))
 	dup := 0
 	for _, c := range children {
-		if !c.collection && webdavSensitive(c.name, c.collection) == "" && recovered[strings.ToLower(c.name)] {
+		// recovered's keys come from ac.foundFiles, which are foundFileKey(pathEscape(name)):
+		// escaped + lowercased. Look up with the same escaping so a name carrying a space
+		// or other escaped byte ("my report.txt" -> "my%20report.txt") still dedups instead
+		// of being re-listed as new with a wrong "+N known" count.
+		if !c.collection && webdavSensitive(c.name, c.collection) == "" && recovered[strings.ToLower(pathEscape(c.name))] {
 			dup++
 			continue
 		}
@@ -485,6 +496,13 @@ func sensitiveFileReason(low string) string {
 		return "web.config — connection strings / machineKey; blocked for direct GET"
 	}
 	_, ext := splitNameExt(low)
+	// A dotfile (".env", ".pem", ".npmrc") has no extension under splitNameExt's
+	// Gen8dot3 rule, yet its name-after-the-dot is exactly what classifies it as
+	// loot. Treat a single leading-dot name as that suffix so ".env" is flagged
+	// like "foo.env" would be. (Gen8dot3's own caller keeps the original rule.)
+	if ext == "" && strings.HasPrefix(low, ".") && strings.Count(low, ".") == 1 {
+		ext = low[1:]
+	}
 	switch ext {
 	case "config":
 		return ".config — likely secrets; blocked for direct GET"

@@ -134,7 +134,8 @@ func referenceChecksums(longName string) string {
 		longName,
 		strings.ToLower(longName),
 		strings.ToUpper(longName),
-		strings.Title(longName), //nolint:staticcheck // parity with shortutil wordlist variants
+		//lint:ignore SA1019 strings.Title is intentional: byte-identical ASCII case variant kept in parity with shortutil's rainbow wordlist generation
+		strings.Title(longName),
 	}
 	checksums := ""
 	for _, variant := range variants {

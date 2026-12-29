@@ -18,7 +18,6 @@ import (
 	"github.com/fatih/color"
 	log "github.com/sirupsen/logrus"
 	"github.com/thezakman/shortscan/pkg/levenshtein"
-	"github.com/thezakman/shortscan/pkg/maths"
 	"github.com/thezakman/shortscan/pkg/shortutil"
 )
 
@@ -160,7 +159,16 @@ var cacheMutex sync.RWMutex
 
 // vulnerableCount tracks how many URLs were marked vulnerable by Scan().
 // Used by testIndexAllocations to fall back to ADS variants only when needed.
+// Writes (shortscan.go) take vulnerableCountMu for --parallel safety; read it
+// through readVulnerableCount so the read is synchronised with those writes too.
 var vulnerableCount int
+
+// readVulnerableCount returns vulnerableCount under its mutex.
+func readVulnerableCount() int {
+	vulnerableCountMu.Lock()
+	defer vulnerableCountMu.Unlock()
+	return vulnerableCount
+}
 
 type recoveryMatch struct {
 	path            string
@@ -1015,9 +1023,9 @@ func testIndexAllocations(urls []string, hc *http.Client, st *httpStats, wc *wor
 		}
 
 		for i, p := range paths {
-			before := vulnerableCount
+			before := readVulnerableCount()
 			Scan([]string{url + p}, hc, st, wc, mk, make(map[string]struct{}))
-			if vulnerableCount > before {
+			if readVulnerableCount() > before {
 				if i > 0 {
 					log.WithFields(log.Fields{"variant": p}).Info("ADS fallback variant succeeded")
 				}
@@ -1235,7 +1243,7 @@ func getDistancesForProbe(c wordlistRecord, br baseRequest, hc *http.Client, st 
 			body := string(bodyBytes)
 			for j := 0; j < len(bodies[res.StatusCode]); j++ {
 				ld := levenshtein.Distance(bodies[res.StatusCode][j], body)
-				denominator := maths.Max(len(bodies[res.StatusCode][j]), len(body))
+				denominator := max(len(bodies[res.StatusCode][j]), len(body))
 				if denominator == 0 {
 					continue
 				}
@@ -1289,7 +1297,7 @@ func differsFromDistanceBaseline(status int, body []byte, dists map[int]distance
 	if baseline.samples < 2 {
 		return false, 0, 0
 	}
-	denominator := maths.Max(len(baseline.body), len(body))
+	denominator := max(len(baseline.body), len(body))
 	if denominator == 0 {
 		return false, 0, 0
 	}

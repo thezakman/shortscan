@@ -627,7 +627,7 @@ func probeBypassURL(raw string, hc *http.Client, st *httpStats) {
 		for _, v := range apppoolVariants {
 			s := primary.variants[v.label]
 			full := base + insertTokenSegment(segs, primary.pos, strings.Trim(v.prefix, "/"))
-			name := v.label
+			var name string
 			if v.family == familyManaged && executedCleanly(s.Real) {
 				name = color.HiGreenString("%-20s", v.label) // the forms that executed the resource
 			} else {

@@ -75,13 +75,13 @@ func TestNemesPathLayoutShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"/(X(A))/", // cookieless session token
-		"/.../.../.../.../.../.../.../...",         // 8 "..." segments
+		"/(X(A))/",                                  // cookieless session token
+		"/.../.../.../.../.../.../.../...",          // 8 "..." segments
 		"Windows/WinSxS/x86_netfx4-aspnet_webadmin", // landing page under WinSxS
 		"/default.aspx",                             // landing file
-		"/" + strings.Repeat("s", 42) + "/",          // PathInfo padding (42 chars)
-		"/..?" + strings.Repeat(`\..`, 11),           // "\.." tail (per-depth parent count)
-		"?xyz", // trailing query marker (per-run m.query)
+		"/" + strings.Repeat("s", 42) + "/",         // PathInfo padding (42 chars)
+		"/..?" + strings.Repeat(`\..`, 11),          // "\.." tail (per-depth parent count)
+		"?xyz",                                      // trailing query marker (per-run m.query)
 	} {
 		if !strings.Contains(path, want) {
 			t.Errorf("path missing %q:\n%s", want, path)
