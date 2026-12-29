@@ -159,18 +159,23 @@ shortscan -H 'Authorization: Bearer TOKEN' -b 'session=VALUE' https://www.exampl
 
 ### Security probes
 
-| Option | What it checks |
-| --- | --- |
-| `-i`, `--index` | Enumeration of protected folders through `::$INDEX_ALLOCATION` |
-| `--source-probe` | ASP.NET source disclosure (CVE-2023-36899) |
-| `--retrieve` | Files served through their 8.3 alias by a non-IIS front end |
-| `--bypass-probe` | Cookieless bypass of native IIS access controls |
-| `--desync-probe` | HTTP request-smuggling preconditions |
-| `--pathinfo-probe URL` | Handlers that may use `PathInfo` as a file path |
-| `--nemesiis` | NemesIIS, CVE-2026-142748, unauthenticated RCE |
+Several of these run on their own under `--auto`/`--full` (quiet, each gated on
+its own precondition, silent unless they find something), so you rarely enable
+them by hand. The rest stay opt-in.
 
-Files disclosed by a probe are saved under `shortscan-loot/`; change the location
-with `--loot-dir`.
+| Option | What it checks | Under `--auto`/`--full`? |
+| --- | --- | --- |
+| `--nemesiis` | NemesIIS (CVE-2026-142748), unauthenticated RCE in IIS + ASP.NET Framework | Yes, once per IIS host (benign check only; `--cmd` runs a command and stays manual) |
+| `--source-probe` | ASP.NET source disclosure (CVE-2023-36899) | Yes, for names recovered inside protected .NET folders |
+| `--retrieve` | Files served through their 8.3 alias by a non-IIS front end | Yes, when a non-IIS `--retrieve-base` is reachable |
+| `--desync-probe` | HTTP request-smuggling preconditions | Yes, once per host |
+| `--pathinfo-probe URL` | Handlers that may use `PathInfo` as a file path | Yes, on resolved handler names |
+| `-i`, `--index` | Enumeration of protected folders through `::$INDEX_ALLOCATION` | Only with `-i` added, or `--full` |
+| `--bypass-probe` | Cookieless bypass of native IIS access controls | No, opt-in only |
+
+The automatic runs are read-only, except the NemesIIS check, which makes the
+target compile and run a benign marker payload. Files disclosed by a probe are
+saved under `shortscan-loot/`; change the location with `--loot-dir`.
 
 The [usage guide](docs/USAGE.md) has worked examples, limits and false-positive
 controls for these options. `shortscan --help` lists every option.

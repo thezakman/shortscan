@@ -35,13 +35,64 @@ cat hosts.txt | shortscan --parallel 10 --maxtime 300
 
 ## NemesIIS (CVE-2026-142748)
 
-To check (and then exploit) **CVE-2026-142748 (NemesIIS)**, the unauthenticated
-IIS + ASP.NET Framework RCE, on an authorised target:
-```
+**CVE-2026-142748 (NemesIIS)** is an unauthenticated RCE in IIS + ASP.NET
+Framework (below 4.6.2, unpatched before the 2026-12-08 fix). The exploit path
+is a cookieless `/(X(A))/` token plus a `...` traversal into the WinSxS
+`aspnet_webadmin` page, sent over a raw socket.
+
+Without `--cmd`, `--nemesiis` only **validates** the flaw: it makes the target
+compile and run a benign payload that echoes a random marker and the machine
+name. This check also runs on its own, once per IIS host, under `--auto`/`--full`
+(quiet unless the host is vulnerable).
+
+```sh
+# Benign check only
 shortscan --nemesiis https://www.example.org/
+
+# Run a command (as the w3wp.exe app-pool identity)
 shortscan --nemesiis --cmd "whoami /all" https://www.example.org/
 ```
-The check also runs automatically, once per IIS host, under `--auto`/`--full`.
+
+> [!WARNING]
+> `--cmd` runs the command on the target. Use it only with written
+> authorisation.
+
+### Injection techniques
+
+`--nemesiis-technique` selects how the payload is injected. The default, `auto`,
+sweeps `universal` then `csharp` and stops at the first hit (check only).
+
+| Technique | Needs | Notes |
+| --- | --- | --- |
+| `universal` | Webroot on drive C: | Injects a WinSxS VB page; no existing page required |
+| `csharp` | None | Injects into `DefaultWsdlHelpGenerator.aspx`; works on worker pools running CLR v1.1/v2.0 |
+| `page`, `page-cookieless` | An existing VB `.aspx` (`--nemesiis-page`) | Cookieless form bypasses `maxUrlLength` |
+
+### Execution modes
+
+With `--cmd`, `--nemesiis-exec` controls how output comes back:
+
+| Mode | Requests | Output | Disk artifact |
+| --- | --- | --- | --- |
+| `temp` (default) | 2 | stdout + stderr via `%TEMP%` | Yes |
+| `shell` | 1 | stdout, in the response body | No |
+| `psi` | 1 | stdout + stderr (needs a raised `--nemesiis-max-segment`) | No |
+| `stage` | 1 | none (fire-and-forget, for reverse shells and stagers) | No |
+| `inline` | 1 | stdout (csharp only; command embedded, smallest payload) | No |
+
+### Other options
+
+```sh
+# Interactive shell: finds a landing page once, then reuses it (1-2 requests per command)
+shortscan --nemesiis --nemesiis-shell https://www.example.org/
+
+# WAF bypass: vary the URL shape (plain|case|backslash|combo|sweep)
+shortscan --nemesiis --nemesiis-url-style sweep https://www.example.org/
+```
+
+`--nemesiis-winsxs` pins a WinSxS directory name, `--nemesiis-base-path` sets a
+child application's virtual directory (for example `/owa/auth`), and
+`--nemesiis-dots` raises the `...` traversal depth for a deep webroot.
 
 ## Protected folders and source disclosure
 
